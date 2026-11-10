@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import { checkConflict, findConflicts } from './conflict';
+import { classify, computeCredits } from './credits';
+import { toGridBlocks } from './blocks';
+import { HISTORY_LIMIT, emptyHistory, pushHistory, redoHistory, undoHistory } from './history';
+import { parseTimeLocation } from './timeLocation';
+import type { Course, Period, Day } from './types';
+
+function course(id: string, slots: [Day, Period][], extra: Partial<Course> = {}): Course {
+  return {
+    id,
+    code: id,
+    name: id,
+    dept: '資訊工程學系',
+    teacher: 'T',
+    credits: 3,
+    type: '必修',
+    timeSlots: slots.map(([day, period]) => ({ day, period, location: 'R' })),
+    ...extra,
+  };
+}
+
+describe('checkConflict', () => {
+  it('returns the course sharing a day and period', () => {
+    const a = course('a', [[2, '2'], [2, '3']]);
+    const b = course('b', [[2, '3'], [2, '4']]);
+    expect(checkConflict(b, [a])?.id).toBe('a');
+  });
+
+  it('returns null when same period falls on a different day', () => {
+    expect(checkConflict(course('b', [[3, '2']]), [course('a', [[2, '2']])])).toBeNull();
+  });
+
+  it('ignores the course itself when already scheduled', () => {
+    const a = course('a', [[2, '2']]);
+    expect(checkConflict(a, [a])).toBeNull();
+  });
+
+  it('findConflicts lists every overlapping course', () => {
+    const a = course('a', [[1, '1']]);
+    const b = course('b', [[1, '2']]);
+    const c = course('c', [[1, '1'], [1, '2']]);
+    expect(findConflicts(c, [a, b]).map((x) => x.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('credits', () => {
+  const major = '資訊工程學系';
+
+  it('classifies by the documented rule order', () => {
+    expect(classify(course('x', [], { type: '通識', dept: '通識教育中心' }), major)).toBe('通識');
+    expect(classify(course('x', [], { type: '體育', dept: '普通體育' }), major)).toBe('體育');
+    expect(classify(course('x', [], { type: '共同', dept: '共同科' }), major)).toBe('共同');
+    expect(classify(course('x', [], { type: '必修', dept: major }), '體育系（學）')).toBe('外系');
+    expect(classify(course('x', [], { type: '必修', dept: '體育系（學）' }), '體育系（學）')).toBe('必修');
+    expect(classify(course('x', [], { dept: '電機工程學系' }), major)).toBe('外系');
+    expect(classify(course('x', [], { type: '必修' }), major)).toBe('必修');
+    expect(classify(course('x', [], { type: '選修' }), major)).toBe('選修');
+  });
+
+  it('re-buckets the same courses when the major changes', () => {
+    const list = [course('a', [], { credits: 3 }), course('b', [], { dept: '電機工程學系', credits: 2 })];
+    const cs = computeCredits(list, major);
+    expect(cs.total).toBe(5);
+    expect(cs.byCategory.必修).toBe(3);
+    expect(cs.byCategory.外系).toBe(2);
+
+    const ee = computeCredits(list, '電機工程學系');
+    expect(ee.byCategory.必修).toBe(2);
+    expect(ee.byCategory.外系).toBe(3);
+  });
+});
+
+describe('toGridBlocks', () => {
+  it('merges consecutive periods on one day into a single block', () => {
+    const [block, ...rest] = toGridBlocks([course('a', [[2, '2'], [2, '3'], [2, '4']])]);
+    expect(rest).toHaveLength(0);
+    expect(block).toMatchObject({ day: 2, startIdx: 2, span: 3 });
+  });
+
+  it('splits non-adjacent periods and separate days', () => {
+    const blocks = toGridBlocks([course('a', [[1, '1'], [1, '3'], [4, '1']])]);
+    expect(blocks.map((b) => [b.day, b.startIdx, b.span])).toEqual([
+      [1, 1, 1],
+      [1, 3, 1],
+      [4, 1, 1],
+    ]);
+  });
+
+  it('treats the lunch-to-evening letter periods as consecutive', () => {
+    const [block] = toGridBlocks([course('a', [[5, '9'], [5, '10'], [5, 'A']])]);
+    expect(block?.span).toBe(3);
+  });
+});
+
+describe('history', () => {
+  const snap = (n: number) => ({ scheduledIds: [String(n)], holdingIds: [] });
+
+  it('undo then redo restores the same snapshots', () => {
+    let h = pushHistory(emptyHistory(), snap(1));
+    const undone = undoHistory(h, snap(2));
+    expect(undone?.snapshot).toEqual(snap(1));
+    h = undone!.history;
+    const redone = redoHistory(h, snap(1));
+    expect(redone?.snapshot).toEqual(snap(2));
+  });
+
+  it('a new push clears the redo stack', () => {
+    const h = undoHistory(pushHistory(emptyHistory(), snap(1)), snap(2))!.history;
+    expect(pushHistory(h, snap(3)).future).toEqual([]);
+  });
+
+  it('caps past at the limit, dropping the oldest', () => {
+    let h = emptyHistory();
+    for (let i = 0; i < HISTORY_LIMIT + 5; i++) h = pushHistory(h, snap(i));
+    expect(h.past).toHaveLength(HISTORY_LIMIT);
+    expect(h.past[0]).toEqual(snap(5));
+  });
+
+  it('returns null when there is nothing to undo or redo', () => {
+    expect(undoHistory(emptyHistory(), snap(1))).toBeNull();
+    expect(redoHistory(emptyHistory(), snap(1))).toBeNull();
+  });
+});
+
+describe('parseTimeLocation', () => {
+  const brief = (text: string) => parseTimeLocation(text).map((s) => `${s.day}${s.period}@${s.location}`);
+
+  it('expands ranges across the 10 and letter periods', () => {
+    expect(brief('五 10-C 和平 綜301')).toEqual(['510@和平 綜301', '5A@和平 綜301', '5B@和平 綜301', '5C@和平 綜301']);
+  });
+
+  it('reads several comma-separated segments and single periods', () => {
+    expect(brief('三 3-4 請洽系所辦, 六 A 本部')).toEqual(['33@請洽系所辦', '34@請洽系所辦', '6A@本部']);
+  });
+
+  it('yields nothing for notes and empty text', () => {
+    expect(parseTimeLocation('◎密集課程')).toEqual([]);
+    expect(parseTimeLocation('')).toEqual([]);
+  });
+});

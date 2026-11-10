@@ -1,0 +1,35 @@
+{
+    "name": "ntnu-scheduler-pro-frontend",
+    "private": true,
+    "version": "0.1.0",
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "dev:mock": "vite --mode mock",
+        "build": "tsc -b && vite build",
+        "preview": "vite preview",
+        "test": "vitest run"
+    },
+    "dependencies": {
+        "@tanstack/react-virtual": "^3.10.8",
+        "html2canvas": "^1.4.1",
+        "jspdf": "^2.5.2",
+        "react": "^18.3.1",
+        "react-dom": "^18.3.1",
+        "sql.js": "^1.12.0",
+        "zustand": "^4.5.5"
+    },
+    "devDependencies": {
+        "@types/node": "^22.7.0",
+        "@types/react": "^18.3.5",
+        "@types/react-dom": "^18.3.0",
+        "@types/sql.js": "^1.4.9",
+        "@vitejs/plugin-react": "^4.3.1",
+        "autoprefixer": "^10.4.20",
+        "postcss": "^8.4.47",
+        "tailwindcss": "^3.4.13",
+        "typescript": "~5.6.2",
+        "vite": "^5.4.8",
+        "vitest": "^2.1.2"
+    }
+}

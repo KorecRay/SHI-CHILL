@@ -1,0 +1,48 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Diagnostic & Build outputs
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+coverage/
+
+# Environment & Credentials
+.env
+.env.*
+!.env.example
+!.env.mock
+*.pem
+*.key
+
+# Editor & Tools
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.claude/
+
+# Skill & Analysis Artifacts
+graphify-out/
+
+# Database & SQLite files
+*.sqlite
+*.sqlite3
+*.db
+
+# Operating System files
+.DS_Store
+Thumbs.db
+Desktop.ini

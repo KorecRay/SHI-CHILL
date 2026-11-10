@@ -1,0 +1,118 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useAuthStore } from '../../stores/authStore';
+import { useCatalogStore } from '../../stores/catalogStore';
+import { useScheduleStore } from '../../stores/scheduleStore';
+import { Button } from '../ui/Button';
+import { ChevronDownIcon } from '../ui/icons';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { Modal } from './Modal';
+
+const FIELD =
+    'w-full rounded-xl bg-black/[0.04] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500/30 dark:bg-white/[0.08]';
+
+export function AuthModal({ onClose }: { onClose: () => void }) {
+    const login = useAuthStore((s) => s.login);
+    const register = useAuthStore((s) => s.register);
+    const depts = useCatalogStore((s) => s.depts);
+    const loadDepts = useCatalogStore((s) => s.loadDepts);
+    const [mode, setMode] = useState<'login' | 'register'>('login');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [name, setName] = useState('');
+    const [majorDept, setMajorDept] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        if (depts.length === 0) {
+            void loadDepts();
+        }
+    }, [depts.length, loadDepts]);
+
+    const submit = async (e: FormEvent) => {
+        e.preventDefault();
+        if (mode === 'register' && !majorDept) {
+            setError('請選擇主修系所');
+            return;
+        }
+        setBusy(true);
+        setError(null);
+        try {
+            if (mode === 'login') await login(email, password);
+            else {
+                await register({ email, password, name, majorDept });
+                useScheduleStore.getState().setMajorDept(majorDept);
+            }
+            onClose();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : '發生未知錯誤');
+            setBusy(false);
+        }
+    };
+
+    return (
+        <Modal title={mode === 'login' ? '登入' : '建立帳號'} onClose={onClose}>
+            <form onSubmit={submit} className="space-y-3">
+                <SegmentedControl
+                    options={[
+                        { key: 'login', label: '登入' },
+                        { key: 'register', label: '註冊' },
+                    ]}
+                    value={mode}
+                    onChange={(k) => {
+                        setMode(k === 'register' ? 'register' : 'login');
+                        setError(null);
+                    }}
+                />
+                {mode === 'register' && (
+                    <input className={FIELD} placeholder="姓名" value={name} onChange={(e) => setName(e.target.value)} required />
+                )}
+                <input
+                    className={FIELD}
+                    type="email"
+                    placeholder="Email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                />
+                <input
+                    className={FIELD}
+                    type="password"
+                    placeholder="密碼"
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={6}
+                />
+                {mode === 'register' && (
+                    <div className="relative">
+                        <select
+                            className={`${FIELD} pr-8 ${!majorDept ? 'text-slate-400 dark:text-neutral-500' : ''}`}
+                            value={majorDept}
+                            onChange={(e) => setMajorDept(e.target.value)}
+                            aria-label="主修系所"
+                            required
+                        >
+                            <option value="" disabled className="text-slate-400 dark:text-neutral-500">
+                                請選擇主修系所
+                            </option>
+                            {depts.map((d) => (
+                                <option key={d} value={d} className="bg-white text-slate-900 dark:bg-neutral-800 dark:text-neutral-100">
+                                    {d}
+                                </option>
+                            ))}
+                        </select>
+                        <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    </div>
+                )}
+                {error && <div className="rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-rose-500">{error}</div>}
+                <Button type="submit" variant="primary" className="w-full" disabled={busy}>
+                    {busy ? '處理中…' : mode === 'login' ? '登入' : '註冊'}
+                </Button>
+                <p className="text-center text-xs text-slate-400">未登入時課表只會存在這個瀏覽器。</p>
+            </form>
+        </Modal>
+    );
+}
