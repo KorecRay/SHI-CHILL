@@ -55,6 +55,12 @@ assert.equal((await call('POST', '/api/auth/login', { body: { email, password: '
 assert.equal((await call('POST', '/api/auth/login', { body: { email, password } })).status, 200, 'login');
 assert.equal((await call('GET', '/api/auth/me', { token })).data.user.email, email, 'me');
 assert.equal((await call('GET', '/api/auth/me', { token: token + 'x' })).status, 401, 'tampered token is 401');
+
+const second: string = (await call('POST', '/api/auth/login', { body: { email, password } })).data.token;
+assert.equal((await call('POST', '/api/auth/logout', { token: second })).status, 200, 'logout');
+assert.equal((await call('GET', '/api/auth/me', { token: second })).status, 401, 'logged-out token is revoked');
+assert.equal((await call('GET', '/api/auth/me', { token })).status, 200, 'logout revokes only that session');
+assert.equal((await call('POST', '/api/auth/logout')).status, 200, 'logout without a token is a no-op');
 assert.equal((await call('GET', `/api/schedule?semester=${SEM}`)).status, 401, 'schedule needs auth');
 
 const src = new DatabaseSync(':memory:');

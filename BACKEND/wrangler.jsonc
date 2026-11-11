@@ -1,17 +1,45 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "shi-chill",
-  "main": "src/index.ts",
-  "compatibility_date": "2025-09-01",
-  "d1_databases": [
-    { "binding": "USERS_DB", "database_name": "shichill-users", "database_id": "REPLACE_WITH_USERS_DB_ID", "migrations_dir": "migrations/users" },
-    { "binding": "COURSES_DB", "database_name": "shichill-courses", "database_id": "REPLACE_WITH_COURSES_DB_ID" }
-  ],
-  "durable_objects": {
-    "bindings": [{ "name": "USER_DO", "class_name": "UserDO" }]
-  },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO"] }],
-  "vars": {
-    "ALLOWED_ORIGINS": "http://localhost:5173"
-  }
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "shi-chill",
+    "main": "src/index.ts",
+    "compatibility_date": "2025-09-01",
+    "preview_urls": false,
+    "observability": {
+        "enabled": true,
+        "logs": {
+            "enabled": true
+        }
+    },
+    "d1_databases": [
+        {
+            "binding": "USERS_DB",
+            "database_name": "shichill-users",
+            "database_id": "e8642d71-9abd-44b7-ac9a-eb447b285139",
+            "migrations_dir": "migrations/users"
+        },
+        {
+            "binding": "COURSES_DB",
+            "database_name": "shichill-courses",
+            "database_id": "3461cf3a-95a2-4792-aa45-423f80abd65c"
+        }
+    ],
+    "durable_objects": {
+        "bindings": [
+            {
+                "name": "USER_DO",
+                "class_name": "UserDO"
+            }
+        ]
+    },
+    "migrations": [
+        {
+            "tag": "v1",
+            "new_sqlite_classes": [
+                "UserDO"
+            ]
+        }
+    ],
+    "vars": {
+        "ALLOWED_ORIGINS": "http://localhost:5173"
+    }
 }

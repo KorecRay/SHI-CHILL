@@ -94,7 +94,13 @@ interface ScheduleDoc {
 
 ## 認證
 
-Token 是 HS256 JWT，有效期 30 天，沒有 refresh 機制。過期後任何需要登入的路由都回 `401`，前端清掉 token 讓使用者重新登入即可 (`api/client.ts` 的 `onUnauthorized` 已經這樣做)。
+登入採伺服器端 session。註冊或登入成功時回傳一個 `token`，之後放在 `Authorization: Bearer <token>` 送出。
+
+- `token` 是 64 個字元的隨機十六進位字串，沒有可解讀的內容，前端只要原樣存起來、原樣送出。
+- 伺服器在 `sessions` 表記錄每個 token 屬於誰、何時過期，只存 token 的 SHA-256 雜湊。
+- 有效期 1 天，從登入當下起算，期間使用不會延長。沒有 refresh 機制。
+- 每次登入都會產生一個新的 session，同一個帳號可以同時在多台裝置登入，互不影響。
+- 過期、登出或 token 不存在時，需要登入的路由一律回 `401`，前端清掉 token 讓使用者重新登入即可 (`api/client.ts` 的 `onUnauthorized` 已經這樣做)。
 
 ### POST /api/auth/register
 
@@ -117,7 +123,7 @@ Response `201`：
 
 ```json
 {
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token": "9f2c4e0b7a1d...（共 64 個十六進位字元）",
   "user": { "id": "u_54a83f86-20ab-4d9b-8d14-dd5efcd8b560", "email": "student@ntnu.edu.tw", "name": "王小明", "majorDept": "資工系（學）" }
 }
 ```
@@ -131,6 +137,14 @@ Request：`{ "email": "...", "password": "..." }`
 Response `200`：與註冊相同的 `{ token, user }`。
 
 錯誤：`401 帳號或密碼錯誤`。帳號不存在和密碼錯誤回同一個訊息。
+
+### POST /api/auth/logout
+
+撤銷目前這個 token 的 session，其他裝置的登入不受影響。帶 `Authorization: Bearer <token>`，沒有 body。
+
+Response `200`：`{ "success": true }`
+
+沒帶 token、token 已經失效或不存在時也回 `200`，所以前端登出時可以直接呼叫，不用先判斷狀態。呼叫完再清掉本地的 token。
 
 ### GET /api/auth/me
 
@@ -324,6 +338,7 @@ Response `409` (版本衝突)：
 | 前端函式 | 路由 |
 |---|---|
 | `api/auth.ts` 的 `register`、`login`、`me` | `POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me` |
+| (尚未接上) | `POST /api/auth/logout`。前端目前登出只清本地 token，伺服器上的 session 要等 1 天後才過期 |
 | `api/courses.ts` 的 `searchCourses(query)` | `GET /api/courses` |
 | `api/courses.ts` 的 `listDepts(semester)` | `GET /api/courses/depts` |
 | `api/courses.ts` 的 `getCoursesByIds(semester, ids)` | `GET /api/courses/by-ids` |

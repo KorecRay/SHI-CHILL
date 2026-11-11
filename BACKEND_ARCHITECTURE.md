@@ -22,7 +22,7 @@
 
 ```
 Browser (React SPA)
-   │  HTTPS, JWT Bearer
+   │  HTTPS, session token (Bearer)
    ▼
 Worker (Hono)
    ├─ /api/auth/*      ──► D1 `shichill-users`   (users 表，email UNIQUE)
@@ -113,8 +113,9 @@ const coursesTable = (s: Semester) => `courses_${s.replace('-', '_')}`;
 ## 認證
 
 - 密碼雜湊用 WebCrypto 的 PBKDF2 (Workers 沒有原生 bcrypt)，每個使用者一組隨機 salt，存 `iterations` 以便日後調高。
-- JWT 用 HS256，密鑰放 `wrangler secret`，payload 只放 `sub = userId` 和 `exp`。
-- Worker middleware 驗 JWT 後用 `env.USER_DO.idFromName(userId)` 取 DO stub。DO 只信任 Worker 傳進來的 userId，不自己解析 token。
+- 不用 JWT，改用伺服器端 session，才能隨時撤銷登入。登入時產生 32 bytes 的隨機 token 回給前端，`sessions` 表只存它的 SHA-256 雜湊、所屬使用者和過期時間 (1 天)。
+- Worker middleware 用 token 的雜湊查 `sessions` 取得 userId，再用 `env.USER_DO.getByName(userId)` 取 DO stub。DO 只信任 Worker 傳進來的 userId，不自己解析 token。
+- `POST /api/auth/logout` 刪掉該 session。每次登入時順便清掉同一使用者已過期的 session，所以表不會無限長大。
 
 ```sql
 -- shichill-users
@@ -136,8 +137,9 @@ CREATE TABLE IF NOT EXISTS users (
 
 | Method | Path | 處理 |
 |---|---|---|
-| POST | `/api/auth/register` | D1 users `INSERT`，回 JWT |
-| POST | `/api/auth/login` | D1 users 查 email，驗密碼，回 JWT |
+| POST | `/api/auth/register` | D1 users `INSERT`，建立 session，回 token |
+| POST | `/api/auth/login` | D1 users 查 email，驗密碼，建立 session，回 token |
+| POST | `/api/auth/logout` | D1 sessions 刪除這個 token 的 session |
 | GET | `/api/auth/me` | D1 users 查 id |
 | GET | `/api/courses` | D1 courses 查詢，分頁 |
 | GET | `/api/courses/depts` | D1 courses `DISTINCT department` |
@@ -157,13 +159,13 @@ SHI-CHILL/
 └── BACKEND/
     ├── wrangler.jsonc
     ├── migrations/
-    │   └── users/0001_init.sql
+    │   └── users/0001_init.sql, 0002_sessions.sql
     ├── scripts/
     │   ├── import-courses.ts     // 讀原始 courses.sql，產生 courses_<學期> 與 course_slots_<學期>，寫進 courses D1
     │   └── smoke.ts              // 對執行中的 Worker 跑端到端檢查
     └── src/
         ├── index.ts              // Hono app、CORS、export UserDO
-        ├── auth.ts               // PBKDF2、JWT、middleware
+        ├── auth.ts               // PBKDF2、session、middleware
         ├── env.ts                // Worker bindings 型別
         ├── semesters.ts          // 學期白名單與表名
         ├── routes/courses.ts
@@ -212,14 +214,12 @@ npm run smoke          # 另開終端機，對 8787 跑端到端檢查
 
 前端用 `npm run dev:api` (在 `FRONTEND/`) 連本機 Worker。這個模式由 Vite 把 `/api` 轉給 `localhost:8787`，同源所以開發時不需要 CORS。`npm run dev:mock` 仍然可以用，mock 也支援 `version` 與 409。
 
-`BACKEND/.dev.vars` 放本機用的 `JWT_SECRET`，已列入 `.gitignore`。
 
 ## 部署到 shi-chill.kr0912.workers.dev
 
 ```bash
 npx wrangler d1 create shichill-users      # 把回傳的 database_id 填進 wrangler.jsonc
 npx wrangler d1 create shichill-courses    # 同上
-npx wrangler secret put JWT_SECRET         # 貼一組隨機長字串，不要用 .dev.vars 那組
 npm run db:users:remote
 npm run import-courses -- 115-1 ../FRONTEND/src/data/sql/courses.sql --remote
 npm run deploy
