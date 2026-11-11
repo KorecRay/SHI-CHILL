@@ -103,7 +103,7 @@ async function send(doc: ScheduleInput) {
 
 function onLocalChange() {
   const input = currentInput();
-  if (!useAuthStore.getState().token) {
+  if (!useAuthStore.getState().user) {
     writeGuest(input);
     setStatus('local');
     return;
@@ -117,9 +117,9 @@ function onLocalChange() {
 async function load() {
   const seq = ++loadSeq;
   const { semester } = useScheduleStore.getState();
-  const { token, user } = useAuthStore.getState();
+  const { user } = useAuthStore.getState();
 
-  if (!token) {
+  if (!user) {
     apply(readGuest(semester) ?? emptyDoc(semester, useScheduleStore.getState().majorDept));
     setStatus('local');
     return;
@@ -166,7 +166,7 @@ export function startSyncEngine() {
   });
 
   useAuthStore.subscribe((s, prev) => {
-    if (s.token === prev.token) return;
+    if (s.user?.id === prev.user?.id) return;
     clearTimer();
     pending = null;
     versions.clear();

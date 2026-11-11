@@ -3,8 +3,9 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "dev": "wrangler dev",
-        "deploy": "wrangler deploy",
+        "build:frontend": "npm --prefix ../FRONTEND run build",
+        "dev": "npm run build:frontend && wrangler dev",
+        "deploy": "npm run build:frontend && wrangler deploy",
         "typecheck": "tsc --noEmit -p . && tsc --noEmit -p scripts",
         "db:users:local": "wrangler d1 migrations apply shichill-users --local",
         "db:users:remote": "wrangler d1 migrations apply shichill-users --remote",

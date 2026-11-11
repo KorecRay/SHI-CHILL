@@ -4,7 +4,7 @@ export interface Env {
     USERS_DB: D1Database;
     COURSES_DB: D1Database;
     USER_DO: DurableObjectNamespace<UserDO>;
-    ALLOWED_ORIGINS: string;
+    AUTH_RATE_LIMITER: RateLimit;
 }
 
 export type AppEnv = { Bindings: Env; Variables: { userId: string } };

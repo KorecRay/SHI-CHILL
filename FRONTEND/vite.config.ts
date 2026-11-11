@@ -10,9 +10,7 @@ export default defineConfig(({ mode }) => {
     return {
         plugins: [react(), ...(useMock ? [mockApi()] : [])],
         server: {
-            // The backend's CORS allowlist names http://localhost:5173, so a silent fallback port would fail every API call.
             port: 5173,
-            strictPort: true,
             proxy: env.VITE_API_PROXY ? { '/api': env.VITE_API_PROXY } : undefined,
         },
         test: { include: ['src/**/*.test.ts'] },

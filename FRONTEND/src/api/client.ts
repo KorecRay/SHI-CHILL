@@ -9,13 +9,11 @@ export class ApiError extends Error {
     }
 }
 
-const BASE = import.meta.env.VITE_API_BASE ?? '';
-
-let tokenProvider: () => string | null = () => null;
+let isSignedIn: () => boolean = () => false;
 let unauthorizedHandler: () => void = () => { };
 
-export function configureClient(opts: { getToken: () => string | null; onUnauthorized: () => void }) {
-    tokenProvider = opts.getToken;
+export function configureClient(opts: { isSignedIn: () => boolean; onUnauthorized: () => void }) {
+    isSignedIn = opts.isSignedIn;
     unauthorizedHandler = opts.onUnauthorized;
 }
 
@@ -28,10 +26,8 @@ export async function request(
     for (const [k, v] of Object.entries(opts.query ?? {})) {
         if (v !== undefined && v !== '') qs.set(k, String(v));
     }
-    const url = `${BASE}${path}${qs.toString() ? `?${qs}` : ''}`;
+    const url = `${path}${qs.toString() ? `?${qs}` : ''}`;
     const headers: Record<string, string> = {};
-    const token = tokenProvider();
-    if (token) headers.Authorization = `Bearer ${token}`;
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
 
     let res: Response;
@@ -39,6 +35,7 @@ export async function request(
         res = await fetch(url, {
             method,
             headers,
+            credentials: 'same-origin',
             body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
         });
     } catch {
@@ -55,7 +52,7 @@ export async function request(
         }
     }
     if (!res.ok) {
-        if (res.status === 401 && token) unauthorizedHandler();
+        if (res.status === 401 && isSignedIn()) unauthorizedHandler();
         const msg = isRecord(data) && typeof data.error === 'string' ? data.error : `請求失敗 (${res.status})`;
         throw new ApiError(res.status, msg, data);
     }

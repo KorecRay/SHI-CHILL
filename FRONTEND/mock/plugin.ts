@@ -46,16 +46,21 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const publicUser = ({ id, email, name, majorDept }: MockUser) => ({ id, email, name, majorDept });
 
-function issueToken(userId: string): string {
-  const payload = Buffer.from(JSON.stringify({ sub: userId, iat: Date.now() })).toString('base64url');
-  const token = `mock.${payload}.${Math.random().toString(36).slice(2)}`;
+const COOKIE = '__Host-session';
+
+function startSession(res: ServerResponse, userId: string) {
+  const token = `mock.${userId}.${Math.random().toString(36).slice(2)}`;
   tokens.set(token, userId);
-  return token;
+  res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Strict`);
+}
+
+function sessionToken(req: IncomingMessage): string {
+  const pair = (req.headers.cookie ?? '').split(/;\s*/).find((p) => p.startsWith(`${COOKIE}=`));
+  return pair?.slice(COOKIE.length + 1) ?? '';
 }
 
 function authUser(req: IncomingMessage): MockUser | null {
-  const header = req.headers.authorization ?? '';
-  const id = tokens.get(header.replace(/^Bearer\s+/i, ''));
+  const id = tokens.get(sessionToken(req));
   return (id && users.get(id)) || null;
 }
 
@@ -80,7 +85,8 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       majorDept: str(b.majorDept) || '資訊工程學系',
     };
     users.set(user.id, user);
-    return send(res, 201, { token: issueToken(user.id), user: publicUser(user) });
+    startSession(res, user.id);
+    return send(res, 201, { user: publicUser(user) });
   }
 
   if (method === 'POST' && path === '/auth/login') {
@@ -88,7 +94,14 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     const email = str(b.email).trim().toLowerCase();
     const user = [...users.values()].find((u) => u.email === email && u.password === str(b.password));
     if (!user) return send(res, 401, { error: '帳號或密碼錯誤' });
-    return send(res, 200, { token: issueToken(user.id), user: publicUser(user) });
+    startSession(res, user.id);
+    return send(res, 200, { user: publicUser(user) });
+  }
+
+  if (method === 'POST' && path === '/auth/logout') {
+    tokens.delete(sessionToken(req));
+    res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`);
+    return send(res, 200, { success: true });
   }
 
   const user = authUser(req);

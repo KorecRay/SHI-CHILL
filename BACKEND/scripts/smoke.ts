@@ -9,16 +9,24 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const STATE = here('../.generated/smoke-user.json');
 const SEM = '115-1';
 
-async function call(method: string, path: string, opts: { token?: string; body?: unknown } = {}) {
+async function call(method: string, path: string, opts: { session?: string; body?: unknown } = {}) {
   const res = await fetch(BASE + path, {
     method,
     headers: {
-      ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+      Origin: new URL(BASE).origin,
+      ...(opts.session ? { Cookie: opts.session } : {}),
       ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
   });
   return { status: res.status, data: (await res.json()) as any, headers: res.headers };
+}
+
+function sessionOf(res: { headers: Headers }): string {
+  const cookie = res.headers.get('set-cookie') ?? '';
+  assert.match(cookie, /^__Host-session=[0-9a-f]{64};/, 'session cookie is issued');
+  for (const attr of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/']) assert.ok(cookie.includes(attr), `session cookie has ${attr}`);
+  return cookie.slice(0, cookie.indexOf(';'));
 }
 
 const doc = (ids: string[], baseVersion: number) => ({
@@ -34,7 +42,7 @@ if (process.argv.includes('--check-persisted')) {
   const { email, password } = JSON.parse(readFileSync(STATE, 'utf8'));
   const login = await call('POST', '/api/auth/login', { body: { email, password } });
   assert.equal(login.status, 200, 'login after restart');
-  const got = await call('GET', `/api/schedule?semester=${SEM}`, { token: login.data.token });
+  const got = await call('GET', `/api/schedule?semester=${SEM}`, { session: sessionOf(login) });
   assert.equal(got.data.version, 1, 'version survives restart');
   assert.deepEqual(got.data.scheduledCourseIds, ['2526'], 'schedule survives restart');
   console.log('persisted schedule OK');
@@ -46,20 +54,21 @@ const password = 'correct-horse';
 
 const reg = await call('POST', '/api/auth/register', { body: { email, password, name: '測試', majorDept: '資訊工程學系' } });
 assert.equal(reg.status, 201, 'register');
-const token: string = reg.data.token;
+const session = sessionOf(reg);
+assert.equal(reg.data.token, undefined, 'token never appears in the body');
 assert.equal(reg.data.user.majorDept, '資訊工程學系');
 
 assert.equal((await call('POST', '/api/auth/register', { body: { email: email.toUpperCase(), password, name: 'x', majorDept: 'y' } })).status, 409, 'duplicate email is 409, case-insensitive');
 assert.equal((await call('POST', '/api/auth/register', { body: { email: 'a@b.c', password: 'short', name: 'x', majorDept: 'y' } })).status, 400, 'short password is 400');
 assert.equal((await call('POST', '/api/auth/login', { body: { email, password: 'wrong-password' } })).status, 401, 'wrong password is 401');
 assert.equal((await call('POST', '/api/auth/login', { body: { email, password } })).status, 200, 'login');
-assert.equal((await call('GET', '/api/auth/me', { token })).data.user.email, email, 'me');
-assert.equal((await call('GET', '/api/auth/me', { token: token + 'x' })).status, 401, 'tampered token is 401');
+assert.equal((await call('GET', '/api/auth/me', { session })).data.user.email, email, 'me');
+assert.equal((await call('GET', '/api/auth/me', { session: session + 'x' })).status, 401, 'tampered token is 401');
 
-const second: string = (await call('POST', '/api/auth/login', { body: { email, password } })).data.token;
-assert.equal((await call('POST', '/api/auth/logout', { token: second })).status, 200, 'logout');
-assert.equal((await call('GET', '/api/auth/me', { token: second })).status, 401, 'logged-out token is revoked');
-assert.equal((await call('GET', '/api/auth/me', { token })).status, 200, 'logout revokes only that session');
+const second = sessionOf(await call('POST', '/api/auth/login', { body: { email, password } }));
+assert.equal((await call('POST', '/api/auth/logout', { session: second })).status, 200, 'logout');
+assert.equal((await call('GET', '/api/auth/me', { session: second })).status, 401, 'logged-out token is revoked');
+assert.equal((await call('GET', '/api/auth/me', { session })).status, 200, 'logout revokes only that session');
 assert.equal((await call('POST', '/api/auth/logout')).status, 200, 'logout without a token is a no-op');
 assert.equal((await call('GET', `/api/schedule?semester=${SEM}`)).status, 401, 'schedule needs auth');
 
@@ -96,25 +105,29 @@ assert.equal(depts.data.length, count('SELECT COUNT(DISTINCT department) n FROM 
 assert.equal((await call('GET', '/api/courses?semester=999-9')).status, 400, 'unknown semester is 400');
 assert.equal((await call('GET', '/api/courses?semester=115-1;DROP TABLE x')).status, 400, 'semester never reaches SQL');
 
-const empty = await call('GET', `/api/schedule?semester=${SEM}`, { token });
+const empty = await call('GET', `/api/schedule?semester=${SEM}`, { session });
 assert.equal(empty.data.version, 0, 'new user starts at version 0');
 
-const first = await call('PUT', '/api/schedule', { token, body: doc(['2526'], 0) });
+const first = await call('PUT', '/api/schedule', { session, body: doc(['2526'], 0) });
 assert.equal(first.status, 200, 'first put');
 assert.equal(first.data.version, 1);
 
-const stale = await call('PUT', '/api/schedule', { token, body: doc(['9999'], 0) });
+const stale = await call('PUT', '/api/schedule', { session, body: doc(['9999'], 0) });
 assert.equal(stale.status, 409, 'stale baseVersion is 409');
 assert.deepEqual(stale.data.current.scheduledCourseIds, ['2526'], '409 returns the newer doc');
 
-const got = await call('GET', `/api/schedule?semester=${SEM}`, { token });
+const got = await call('GET', `/api/schedule?semester=${SEM}`, { session });
 assert.deepEqual(got.data.scheduledCourseIds, ['2526'], 'stale write did not land');
 assert.deepEqual(got.data.settings, { colorMode: 1, showPeriodTime: false }, 'settings round-trip');
 
-assert.equal((await call('PUT', '/api/schedule', { token, body: { ...doc([], 1), scheduledCourseIds: 'nope' } })).status, 400, 'malformed body is 400');
+assert.equal((await call('PUT', '/api/schedule', { session, body: { ...doc([], 1), scheduledCourseIds: 'nope' } })).status, 400, 'malformed body is 400');
 
-const pre = await fetch(BASE + '/api/schedule', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization' } });
-assert.equal(pre.headers.get('access-control-allow-origin'), 'http://localhost:5173', 'CORS preflight allows dev origin');
+const pre = await fetch(BASE + '/api/schedule', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'PUT' } });
+assert.equal(pre.headers.get('access-control-allow-origin'), null, 'no CORS grant for other origins');
+const formPost = await fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'text/plain' }, body: '{}' });
+assert.equal(formPost.status, 403, 'cross-origin form-style POST is rejected');
+assert.equal(empty.headers.get('cache-control'), 'no-store', 'API responses are not cached');
+assert.equal(empty.headers.get('x-content-type-options'), 'nosniff', 'API sends security headers');
 
 mkdirSync(here('../.generated'), { recursive: true });
 writeFileSync(STATE, JSON.stringify({ email, password }));

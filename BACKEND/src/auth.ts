@@ -1,4 +1,5 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from './env';
 
@@ -40,13 +41,17 @@ const publicUser = (u: Pick<UserRow, 'id' | 'email' | 'name' | 'major_dept'>) =>
     majorDept: u.major_dept,
 });
 
-// Only the hash is stored, so a leaked sessions table cannot be replayed as bearer tokens.
+// Only the hash is stored, so a leaked sessions table cannot be replayed as session cookies.
 const hashToken = async (token: string) =>
     hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
 
-const bearerToken = (header: string | undefined) => header?.replace(/^Bearer\s+/i, '') || null;
+const SESSION_COOKIE = 'session';
+const COOKIE_OPTS = { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', prefix: 'host' } as const;
 
-async function createSession(db: D1Database, userId: string): Promise<string> {
+const sessionToken = (c: Context<AppEnv>) => getCookie(c, SESSION_COOKIE, 'host') || null;
+
+async function startSession(c: Context<AppEnv>, userId: string): Promise<void> {
+    const db = c.env.USERS_DB;
     const token = hex(crypto.getRandomValues(new Uint8Array(32)));
     const now = Date.now();
     await db.batch([
@@ -54,13 +59,20 @@ async function createSession(db: D1Database, userId: string): Promise<string> {
         db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
             .bind(await hashToken(token), userId, now, now + SESSION_TTL_MS),
     ]);
-    return token;
+    setCookie(c, SESSION_COOKIE, token, { ...COOKIE_OPTS, maxAge: SESSION_TTL_MS / 1000 });
 }
+
+const rateLimited = createMiddleware<AppEnv>(async (c, next) => {
+    const ip = c.req.header('CF-Connecting-IP') ?? 'local';
+    const { success } = await c.env.AUTH_RATE_LIMITER.limit({ key: `${c.req.path}:${ip}` });
+    if (!success) return c.json({ error: '嘗試次數過多，請稍後再試' }, 429);
+    await next();
+});
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
-    const token = bearerToken(c.req.header('Authorization'));
+    const token = sessionToken(c);
     if (!token) return c.json({ error: '尚未登入' }, 401);
     const session = await c.env.USERS_DB.prepare('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
         .bind(await hashToken(token), Date.now())
@@ -71,7 +83,7 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
 });
 
 export const authRoutes = new Hono<AppEnv>()
-    .post('/register', async (c) => {
+    .post('/register', rateLimited, async (c) => {
         const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
         const email = str(body.email).toLowerCase();
         const password = typeof body.password === 'string' ? body.password : '';
@@ -93,20 +105,23 @@ export const authRoutes = new Hono<AppEnv>()
             if (String(e).includes('UNIQUE')) return c.json({ error: '此 Email 已被註冊' }, 409);
             throw e;
         }
-        return c.json({ token: await createSession(c.env.USERS_DB, user.id), user: publicUser(user) }, 201);
+        await startSession(c, user.id);
+        return c.json({ user: publicUser(user) }, 201);
     })
-    .post('/login', async (c) => {
+    .post('/login', rateLimited, async (c) => {
         const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
         const email = str(body.email).toLowerCase();
         const password = typeof body.password === 'string' ? body.password : '';
         const row = await c.env.USERS_DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<UserRow>();
         const ok = row && timingSafeEqual(await hashPassword(password, unhex(row.password_salt), row.password_iter), row.password_hash);
         if (!ok) return c.json({ error: '帳號或密碼錯誤' }, 401);
-        return c.json({ token: await createSession(c.env.USERS_DB, row.id), user: publicUser(row) });
+        await startSession(c, row.id);
+        return c.json({ user: publicUser(row) });
     })
     .post('/logout', async (c) => {
-        const token = bearerToken(c.req.header('Authorization'));
+        const token = sessionToken(c);
         if (token) await c.env.USERS_DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await hashToken(token)).run();
+        deleteCookie(c, SESSION_COOKIE, COOKIE_OPTS);
         return c.json({ success: true });
     })
     .get('/me', requireUser, async (c) => {

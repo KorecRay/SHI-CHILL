@@ -4,6 +4,13 @@
     "main": "src/index.ts",
     "compatibility_date": "2025-09-01",
     "preview_urls": false,
+    "assets": {
+        "directory": "../FRONTEND/dist",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": [
+            "/api/*"
+        ]
+    },
     "observability": {
         "enabled": true,
         "logs": {
@@ -23,6 +30,16 @@
             "database_id": "3461cf3a-95a2-4792-aa45-423f80abd65c"
         }
     ],
+    "ratelimits": [
+        {
+            "name": "AUTH_RATE_LIMITER",
+            "namespace_id": "1001",
+            "simple": {
+                "limit": 10,
+                "period": 60
+            }
+        }
+    ],
     "durable_objects": {
         "bindings": [
             {
@@ -38,8 +55,5 @@
                 "UserDO"
             ]
         }
-    ],
-    "vars": {
-        "ALLOWED_ORIGINS": "http://localhost:5173"
-    }
+    ]
 }

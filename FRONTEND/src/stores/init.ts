@@ -6,8 +6,8 @@ import { startSyncEngine } from './syncEngine';
 
 export function initStores() {
   configureClient({
-    getToken: () => useAuthStore.getState().token,
-    onUnauthorized: () => useAuthStore.getState().logout(),
+    isSignedIn: () => useAuthStore.getState().user !== null,
+    onUnauthorized: () => useAuthStore.getState().clearSession(),
   });
 
   const catalog = useCatalogStore.getState();

@@ -7,7 +7,6 @@ import { LogoutIcon, UserIcon } from '../ui/icons';
 
 export function UserProfileButton() {
     const user = useAuthStore((s) => s.user);
-    const token = useAuthStore((s) => s.token);
     const logout = useAuthStore((s) => s.logout);
     const openModal = useUiStore((s) => s.openModal);
     const [open, setOpen] = useState(false);
@@ -22,7 +21,7 @@ export function UserProfileButton() {
         return () => document.removeEventListener('mousedown', close);
     }, [open]);
 
-    if (!token) {
+    if (!user) {
         return (
             <Button variant="primary" className="!py-1.5" onClick={() => openModal({ kind: 'auth' })}>
                 <UserIcon />
@@ -34,7 +33,7 @@ export function UserProfileButton() {
     const onLogout = async () => {
         setOpen(false);
         await flushNow();
-        logout();
+        await logout();
     };
 
     return (

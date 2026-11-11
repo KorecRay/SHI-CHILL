@@ -5,37 +5,33 @@ import { ApiError } from '../api/client';
 import type { User } from '../domain/types';
 
 interface AuthState {
-    token: string | null;
     user: User | null;
     login: (email: string, password: string) => Promise<void>;
     register: (input: { email: string; password: string; name: string; majorDept: string }) => Promise<void>;
-    logout: () => void;
+    logout: () => Promise<void>;
+    clearSession: () => void;
     loadMe: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>()(
     persist(
-        (set, get) => ({
-            token: null,
+        (set) => ({
             user: null,
-            login: async (email, password) => {
-                const { token, user } = await authApi.login({ email, password });
-                set({ token, user });
+            login: async (email, password) => set({ user: await authApi.login({ email, password }) }),
+            register: async (input) => set({ user: await authApi.register(input) }),
+            logout: async () => {
+                await authApi.logout().catch(() => { });
+                set({ user: null });
             },
-            register: async (input) => {
-                const { token, user } = await authApi.register(input);
-                set({ token, user });
-            },
-            logout: () => set({ token: null, user: null }),
+            clearSession: () => set({ user: null }),
             loadMe: async () => {
-                if (!get().token) return;
                 try {
                     set({ user: await authApi.me() });
                 } catch (e) {
-                    if (e instanceof ApiError && e.status === 401) set({ token: null, user: null });
+                    if (e instanceof ApiError && e.status === 401) set({ user: null });
                 }
             },
         }),
-        { name: 'ntnu.auth', partialize: (s) => ({ token: s.token, user: s.user }) },
+        { name: 'ntnu.auth', partialize: (s) => ({ user: s.user }) },
     ),
 );
