@@ -2,6 +2,7 @@ export class ApiError extends Error {
     constructor(
         public readonly status: number,
         message: string,
+        public readonly data: unknown = null,
     ) {
         super(message);
         this.name = 'ApiError';
@@ -56,7 +57,7 @@ export async function request(
     if (!res.ok) {
         if (res.status === 401 && token) unauthorizedHandler();
         const msg = isRecord(data) && typeof data.error === 'string' ? data.error : `請求失敗 (${res.status})`;
-        throw new ApiError(res.status, msg);
+        throw new ApiError(res.status, msg, data);
     }
     return data;
 }

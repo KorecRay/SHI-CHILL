@@ -8,14 +8,19 @@ import { useScheduleStore } from './scheduleStore';
 
 export type SyncStatus = 'local' | 'saved' | 'pending' | 'saving' | 'error';
 
-export const useSyncStatus = create<{ status: SyncStatus }>(() => ({ status: 'local' }));
+export const useSyncStatus = create<{ status: SyncStatus; notice: string | null }>(() => ({ status: 'local', notice: null }));
 const setStatus = (status: SyncStatus) => useSyncStatus.setState({ status });
+export const dismissSyncNotice = () => useSyncStatus.setState({ notice: null });
+
+const OVERRIDDEN_NOTICE = '課表已在其他裝置更新，已載入最新版本，這個分頁尚未儲存的修改已捨棄。';
 
 const DEBOUNCE_MS = 1500;
 const guestKey = (semester: string) => `ntnu.guest.schedule.${semester}`;
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let pending: ScheduleInput | null = null;
+let inFlight: Promise<void> | null = null;
+const versions = new Map<string, number>();
 let loadSeq = 0;
 let started = false;
 
@@ -52,7 +57,7 @@ const isEmpty = (d: Pick<ScheduleDoc, 'scheduledCourseIds' | 'holdingCourseIds'>
 
 function apply(doc: ScheduleDoc) {
   useScheduleStore.getState().hydrate(doc);
-  void useCatalogStore.getState().ensureCourses([...doc.scheduledCourseIds, ...doc.holdingCourseIds]);
+  void useCatalogStore.getState().ensureCourses(doc.semester, [...doc.scheduledCourseIds, ...doc.holdingCourseIds]);
 }
 
 function clearTimer() {
@@ -62,12 +67,33 @@ function clearTimer() {
 
 export async function flushNow(): Promise<void> {
   clearTimer();
+  // One PUT at a time: each carries the version the previous one returned.
+  while (inFlight) await inFlight;
   const doc = pending;
   if (!doc) return;
   pending = null;
   setStatus('saving');
+  inFlight = send(doc).finally(() => {
+    inFlight = null;
+  });
+  await inFlight;
+}
+
+async function send(doc: ScheduleInput) {
   try {
-    await putSchedule(doc);
+    const result = await putSchedule(doc, versions.get(doc.semester) ?? 0);
+    if (result.ok) {
+      versions.set(doc.semester, result.version);
+    } else {
+      // Another device saved first; its version wins and local unsaved edits for that semester are dropped.
+      versions.set(doc.semester, result.current.version);
+      if (pending?.semester === doc.semester) {
+        pending = null;
+        clearTimer();
+      }
+      if (useScheduleStore.getState().semester === doc.semester) apply(result.current);
+      useSyncStatus.setState({ notice: OVERRIDDEN_NOTICE });
+    }
     if (!timer && !pending) setStatus('saved');
   } catch {
     pending ??= doc;
@@ -102,6 +128,7 @@ async function load() {
   try {
     const remote = await getSchedule(semester);
     if (seq !== loadSeq) return;
+    versions.set(semester, remote.version);
     const doc = { ...remote, majorDept: remote.majorDept || user?.majorDept || '' };
     const guest = readGuest(semester);
     if (isEmpty(doc) && guest && !isEmpty(guest)) {
@@ -117,7 +144,7 @@ async function load() {
 }
 
 function emptyDoc(semester: string, majorDept: string): ScheduleDoc {
-  return { semester, majorDept, scheduledCourseIds: [], holdingCourseIds: [], settings: DEFAULT_SETTINGS, updatedAt: 0 };
+  return { semester, majorDept, scheduledCourseIds: [], holdingCourseIds: [], settings: DEFAULT_SETTINGS, version: 0, updatedAt: 0 };
 }
 
 export function retrySync() {
@@ -142,6 +169,8 @@ export function startSyncEngine() {
     if (s.token === prev.token) return;
     clearTimer();
     pending = null;
+    versions.clear();
+    dismissSyncNotice();
     void load();
   });
 

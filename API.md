@@ -1,0 +1,342 @@
+# SHI-CHILL 後端 API
+
+前端整合用的介面規格。內容以 `BACKEND/src/` 的實作為準，範例回應取自本機 `wrangler dev` 的實際輸出。
+
+## 基本資訊
+
+| 環境 | Base URL | 前端設定 |
+|---|---|---|
+| 正式 | `https://shi-chill.kr0912.workers.dev` | `FRONTEND/.env.production` 的 `VITE_API_BASE` |
+| 本機 Worker | `http://localhost:8787` | 先在 `BACKEND/` 跑 `npm run dev`，再在 `FRONTEND/` 跑 `npm run dev:api`。Vite 把 `/api` 轉給 Worker，`VITE_API_BASE` 留空 |
+| Mock | 同源 | `FRONTEND/` 的 `npm run dev` 或 `npm run dev:mock`，不需要 Worker，見 [Mock 後端](#mock-後端) |
+
+- 所有路徑都以 `/api` 開頭。
+- Request 與 response 都是 JSON (`Content-Type: application/json`)，字元編碼 UTF-8。
+- 需要登入的路由帶 `Authorization: Bearer <token>`。
+- 時間欄位 (`updatedAt`) 是 Unix 毫秒。
+
+### 錯誤格式
+
+所有錯誤都回同一種形狀，`error` 是可以直接顯示給使用者的中文訊息：
+
+```json
+{ "error": "尚未登入" }
+```
+
+`409` 的課表衝突會多一個 `current` 欄位，見 [PUT /api/schedule](#put-apischedule)。
+
+| 狀態碼 | 意思 |
+|---|---|
+| 400 | 參數或 body 格式錯誤、不支援的學期 |
+| 401 | 沒帶 token、token 無效或過期、帳號密碼錯誤 |
+| 404 | 路由不存在 (`找不到路由`) |
+| 409 | Email 已被註冊；課表版本衝突 |
+| 500 | 伺服器錯誤 (`伺服器錯誤`)，細節只記在 Worker log |
+
+### CORS
+
+Worker 只對 `ALLOWED_ORIGINS` (`BACKEND/wrangler.jsonc`) 列出的來源回 CORS header，目前只有 `http://localhost:5173`。允許的 method 是 `GET, POST, PUT, OPTIONS`，允許的 header 是 `Authorization, Content-Type`。前端部署的網域確定後要加進去，用逗號分隔。本機用 `dev:api` 是同源，不受影響。
+
+### 學期
+
+所有帶 `semester` 的路由只接受白名單內的值 (`BACKEND/src/semesters.ts`)，目前只有 `115-1`。其他值一律回 `400 不支援的學期`。新增學期時，後端白名單和 `FRONTEND/src/data/semesters.ts` 要一起改。
+
+## 型別
+
+```ts
+type Day = 1 | 2 | 3 | 4 | 5 | 6;                 // 週一到週六
+type Period = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'A' | 'B' | 'C' | 'D';
+
+interface User {
+  id: string;          // "u_<uuid>"
+  email: string;       // 一律小寫
+  name: string;
+  majorDept: string;
+}
+
+interface TimeSlot {
+  day: Day;
+  period: Period;
+  location: string;    // 例 "和平 教404"
+}
+
+interface Course {
+  id: string;          // 開課序號 serial_no，例 "1005"。只在同一學期內唯一
+  code: string;        // 開課代碼，例 "LSU0003"
+  name: string;
+  dept: string;        // 系所名稱，與 /api/courses/depts 的值相同，例 "資工系（學）"
+  teacher: string;
+  credits: number;
+  type: '必修' | '選修' | '通識' | '共同' | '體育';
+  timeSlots: TimeSlot[];   // 由 time_location 解析，一節一筆；密集課程等沒有固定時間的課為 []
+  raw: Record<string, string>;  // 原始欄位，key 為中文標籤，空值不出現
+}
+
+interface ScheduleSettings {
+  colorMode: number;
+  showPeriodTime: boolean;
+}
+
+interface ScheduleDoc {
+  semester: string;
+  majorDept: string;
+  scheduledCourseIds: string[];   // Course.id
+  holdingCourseIds: string[];     // Course.id
+  settings: ScheduleSettings;
+  version: number;                // 0 = 從未儲存
+  updatedAt: number;              // 0 = 從未儲存
+}
+```
+
+`Course.type` 的分類規則：系所為「普通體育」是 `體育`，「共同科」是 `共同`，其餘依必／選欄位，`通` 為 `通識`，`必` 為 `必修`，其他為 `選修`。
+
+`Course.raw` 可能出現的 key：`開課序號`、`英文名稱`、`系所代碼`、`組別`、`年級`、`班級`、`必／選`、`全／半`、`全英語`、`MOOCs`、`限性別`、`地點時間`、`限修人數`、`選修人數`、`授權碼人數`、`限修條件`、`備註`。數字欄位也是字串。
+
+## 認證
+
+Token 是 HS256 JWT，有效期 30 天，沒有 refresh 機制。過期後任何需要登入的路由都回 `401`，前端清掉 token 讓使用者重新登入即可 (`api/client.ts` 的 `onUnauthorized` 已經這樣做)。
+
+### POST /api/auth/register
+
+建立帳號並直接登入。
+
+Request：
+
+```json
+{ "email": "student@ntnu.edu.tw", "password": "至少8個字元", "name": "王小明", "majorDept": "資工系（學）" }
+```
+
+| 欄位 | 規則 |
+|---|---|
+| `email` | 必填，要含 `@`。前後空白去掉並轉小寫後存。大小寫不同視為同一個 email |
+| `password` | 至少 8 個字元 |
+| `name` | 必填 |
+| `majorDept` | 必填，建議用 `/api/courses/depts` 的值 |
+
+Response `201`：
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": { "id": "u_54a83f86-20ab-4d9b-8d14-dd5efcd8b560", "email": "student@ntnu.edu.tw", "name": "王小明", "majorDept": "資工系（學）" }
+}
+```
+
+錯誤：`400 請填寫完整欄位`、`400 密碼至少 8 個字元`、`409 此 Email 已被註冊`。
+
+### POST /api/auth/login
+
+Request：`{ "email": "...", "password": "..." }`
+
+Response `200`：與註冊相同的 `{ token, user }`。
+
+錯誤：`401 帳號或密碼錯誤`。帳號不存在和密碼錯誤回同一個訊息。
+
+### GET /api/auth/me
+
+需要登入。
+
+Response `200`：`{ "user": User }`
+
+錯誤：`401 尚未登入`、`401 登入已失效，請重新登入`、`401 帳號不存在`。
+
+## 課程
+
+不需要登入。
+
+### GET /api/courses
+
+搜尋課程，分頁回傳。
+
+| Query | 必填 | 說明 |
+|---|---|---|
+| `semester` | 是 | 例 `115-1` |
+| `q` | | 關鍵字，模糊比對課名、英文課名、教師、開課代碼、開課序號 |
+| `dept` | | 系所名稱，完全相符 |
+| `type` | | `必修` / `選修` / `通識` / `共同` / `體育` |
+| `day` | | `1`–`6` |
+| `period` | | `0`–`10`、`A`–`D` |
+| `page` | | 從 1 開始，預設 1 |
+| `pageSize` | | 預設 50，上限 200，超過以 200 計 |
+
+`day` 和 `period` 可以單獨或一起用。一起用時表示該課在「那一天的那一節」有上課。所有條件之間是 AND。排序固定為系所、開課代碼、開課序號。
+
+Response `200`：
+
+```json
+{
+  "items": [
+    {
+      "id": "1005",
+      "code": "LSU0003",
+      "name": "資料結構",
+      "dept": "學習科學學位學程（學）",
+      "teacher": "李良一",
+      "credits": 3,
+      "type": "必修",
+      "timeSlots": [
+        { "day": 2, "period": "2", "location": "和平 教404" },
+        { "day": 2, "period": "3", "location": "和平 教404" },
+        { "day": 2, "period": "4", "location": "和平 教404" }
+      ],
+      "raw": { "開課序號": "1005", "英文名稱": "Data Structures", "系所代碼": "EU11", "必／選": "必", "全／半": "半", "地點時間": "二 2-4 和平 教404", "限修人數": "27", "選修人數": "14", "授權碼人數": "3" }
+    }
+  ],
+  "total": 3,
+  "page": 1,
+  "pageSize": 1
+}
+```
+
+`total` 是符合條件的總筆數，不是這一頁的筆數。`page` 和 `pageSize` 是實際套用的值。
+
+錯誤：`400 不支援的學期`。
+
+### GET /api/courses/depts
+
+Query：`semester` (必填)。
+
+Response `200`：系所名稱陣列，依名稱排序。
+
+```json
+["AI跨域所（碩）", "TAICA", "人資所（碩）", "企管系（學）", "..."]
+```
+
+錯誤：`400 不支援的學期`。
+
+### GET /api/courses/by-ids
+
+用課程 id 批次取完整的 `Course`。載入課表時，用它把 `scheduledCourseIds` 和 `holdingCourseIds` 換成可以畫在課表上的課程資料。
+
+| Query | 必填 | 說明 |
+|---|---|---|
+| `semester` | 是 | 例 `115-1` |
+| `ids` | | 逗號分隔的 `Course.id`，例 `3240,2526`。最多 600 個 (去重後計算)，足以涵蓋一份課表的上限 |
+
+```
+GET /api/courses/by-ids?semester=115-1&ids=3240,missing,2526,3240
+```
+
+Response `200`：`Course[]`，形狀與 `/api/courses` 的 `items` 相同。
+
+- 順序與 `ids` 相同。
+- 找不到的 id 直接略過，不會回錯誤。課表裡存了已經不存在的課時，前端拿到的陣列會比較短。
+- 重複的 id 只回一次。
+- `ids` 為空或沒帶時回 `[]`。
+
+上面的請求回傳 `3240`、`2526` 兩門課。
+
+錯誤：`400 不支援的學期`、`400 一次最多查詢 600 門課`。
+
+## 課表
+
+需要登入。每位使用者每個學期一份 `ScheduleDoc`。
+
+### GET /api/schedule
+
+Query：`semester` (必填)。
+
+Response `200`：`ScheduleDoc`。從未儲存過的學期回空文件：
+
+```json
+{
+  "semester": "115-1",
+  "majorDept": "",
+  "scheduledCourseIds": [],
+  "holdingCourseIds": [],
+  "settings": { "colorMode": 0, "showPeriodTime": true },
+  "version": 0,
+  "updatedAt": 0
+}
+```
+
+空文件的 `majorDept` 是 `""`，前端應改用 `user.majorDept`。
+
+錯誤：`400 不支援的學期`、`401`。
+
+### PUT /api/schedule
+
+整份取代該學期的課表。
+
+Request：`ScheduleDoc` 去掉 `version`、`updatedAt`，加上 `baseVersion`：
+
+```json
+{
+  "semester": "115-1",
+  "majorDept": "資工系（學）",
+  "scheduledCourseIds": ["2526"],
+  "holdingCourseIds": [],
+  "settings": { "colorMode": 0, "showPeriodTime": true },
+  "baseVersion": 0
+}
+```
+
+| 欄位 | 規則 |
+|---|---|
+| `semester` | 白名單內的學期 |
+| `majorDept` | 字串，超過 64 字元會被截斷 |
+| `scheduledCourseIds`、`holdingCourseIds` | 字串陣列，各最多 300 筆、每筆最多 32 字元。重複的 id 會被去掉。後端不檢查 id 是否存在，也不檢查兩個陣列是否重疊 |
+| `settings` | 缺欄位或型別不對時用預設值 `{ colorMode: 0, showPeriodTime: true }` |
+| `baseVersion` | 整數，這份資料是基於哪個 `version` 改的。第一次存用 `0` |
+
+Response `200`：
+
+```json
+{ "success": true, "version": 1, "updatedAt": 1794335522762 }
+```
+
+下一次 `PUT` 要用這個 `version` 當 `baseVersion`。
+
+Response `409` (版本衝突)：
+
+```json
+{
+  "error": "課表已在其他裝置更新",
+  "current": {
+    "semester": "115-1",
+    "majorDept": "資工系（學）",
+    "scheduledCourseIds": ["2526"],
+    "holdingCourseIds": [],
+    "settings": { "colorMode": 0, "showPeriodTime": true },
+    "version": 1,
+    "updatedAt": 1794335522762
+  }
+}
+```
+
+`baseVersion` 和伺服器目前的版本不同時，這次寫入不會生效，`current` 是伺服器上的最新版。`baseVersion` 不是 `0` 但伺服器上還沒有資料時，`current` 是 `null`。
+
+錯誤：`400 課表格式錯誤`、`401`、`409`。
+
+#### 版本號的用法
+
+1. `GET` 拿到 `version`，記下來。
+2. 每次 `PUT` 帶上記下的值當 `baseVersion`，成功後換成回傳的 `version`。
+3. 同一個分頁一次只送一個 `PUT`。前一個還沒回來就送下一個，第二個會帶到舊的 `baseVersion`，被自己擋成 `409`。
+4. 收到 `409` 就改用 `current` (並把它的 `version` 記下來)。
+
+`FRONTEND/src/stores/syncEngine.ts` 已經照這個流程實作。遇到 `409` 時以伺服器版本為準，丟掉這個分頁尚未儲存的修改，並由 `SyncNotice` 在畫面上方顯示提示，告訴使用者課表已在其他裝置更新。版本號以學期為單位，換學期或換帳號時要重新 `GET`。
+
+## 前端對應
+
+前端已經全部改走後端，瀏覽器內的 sql.js 已移除。每個路由在前端只有一個呼叫點：
+
+| 前端函式 | 路由 |
+|---|---|
+| `api/auth.ts` 的 `register`、`login`、`me` | `POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me` |
+| `api/courses.ts` 的 `searchCourses(query)` | `GET /api/courses` |
+| `api/courses.ts` 的 `listDepts(semester)` | `GET /api/courses/depts` |
+| `api/courses.ts` 的 `getCoursesByIds(semester, ids)` | `GET /api/courses/by-ids` |
+| `api/schedule.ts` 的 `getSchedule(semester)` | `GET /api/schedule` |
+| `api/schedule.ts` 的 `putSchedule(input, baseVersion)` | `PUT /api/schedule`，`409` 時回傳 `{ ok: false, current }` 而不是丟錯 |
+
+後端回應在 `api/parse.ts` 解析成前端型別，欄位缺漏或型別不符時用預設值，不會讓畫面壞掉。改動任何路由的回應形狀時，這裡要一起改。
+
+### Mock 後端
+
+`npm run dev:mock` (預設的 `npm run dev` 也是) 不需要啟動 Worker。`FRONTEND/mock/` 在 Vite 開發伺服器裡實作了上面全部的路由，帳號與課表只存在記憶體，重啟就清空。
+
+- **課程路由與後端一致。** Mock 用 Node 內建 SQLite 讀 `FRONTEND/src/data/sql/courses.sql`，分頁上限、`by-ids` 上限和學期白名單都與後端相同。
+- **認證與課表比後端寬鬆。** 註冊不檢查密碼長度，課表不檢查學期白名單，也不限制 id 的數量和長度。`409` 版本衝突與後端相同。驗證規則要以本機 Worker (`dev:api`) 測試為準。
+
+改後端路由的行為時，mock 也要一起改，否則兩種開發模式會不一致。

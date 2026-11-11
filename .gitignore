@@ -19,6 +19,8 @@ coverage/
 .env.*
 !.env.example
 !.env.mock
+!.env.api
+!.env.production
 *.pem
 *.key
 

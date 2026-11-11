@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import { handleCourses } from './courses';
 
 interface MockUser {
   id: string;
@@ -14,6 +15,7 @@ interface MockSchedule {
   scheduledCourseIds: string[];
   holdingCourseIds: string[];
   settings: { colorMode: number; showPeriodTime: boolean };
+  version: number;
   updatedAt: number;
 }
 
@@ -63,6 +65,8 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   const method = req.method ?? 'GET';
   await sleep(LATENCY_MS);
 
+  if (method === 'GET' && handleCourses(path, url, res, send)) return;
+
   if (method === 'POST' && path === '/auth/register') {
     const b = await readJson(req);
     const email = str(b.email).trim().toLowerCase();
@@ -102,6 +106,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         scheduledCourseIds: [],
         holdingCourseIds: [],
         settings: { colorMode: 0, showPeriodTime: true },
+        version: 0,
         updatedAt: 0,
       }),
     });
@@ -112,10 +117,16 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     const semester = str(b.semester);
     if (!semester) return send(res, 400, { error: '缺少 semester' });
     await sleep(SAVE_LATENCY_MS);
+    const key = `${user.id}|${semester}`;
+    const current = schedules.get(key);
+    if ((current?.version ?? 0) !== b.baseVersion) {
+      return send(res, 409, { error: '課表已在其他裝置更新', current: current && { semester, ...current } });
+    }
+    const version = (current?.version ?? 0) + 1;
     const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
     const s = (typeof b.settings === 'object' && b.settings !== null ? b.settings : {}) as Record<string, unknown>;
     const updatedAt = Date.now();
-    schedules.set(`${user.id}|${semester}`, {
+    schedules.set(key, {
       majorDept: str(b.majorDept) || user.majorDept,
       scheduledCourseIds: ids(b.scheduledCourseIds),
       holdingCourseIds: ids(b.holdingCourseIds),
@@ -123,9 +134,10 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         colorMode: typeof s.colorMode === 'number' ? s.colorMode : 0,
         showPeriodTime: typeof s.showPeriodTime === 'boolean' ? s.showPeriodTime : true,
       },
+      version,
       updatedAt,
     });
-    return send(res, 200, { success: true, updatedAt });
+    return send(res, 200, { success: true, version, updatedAt });
   }
 
   send(res, 404, { error: '找不到路由' });

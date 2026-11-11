@@ -39,6 +39,7 @@ export interface ScheduleDoc {
     scheduledCourseIds: string[];
     holdingCourseIds: string[];
     settings: ScheduleSettings;
+    version: number;
     updatedAt: number;
 }
 

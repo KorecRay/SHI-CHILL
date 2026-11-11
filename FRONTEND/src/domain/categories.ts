@@ -7,8 +7,6 @@ export interface CategoryStyle {
   statDot: string;
   block: string;
   pillActive: string;
-  /** Set when the stat card should also narrow the course catalog to this course type. */
-  drillType?: string;
 }
 
 export const CATEGORIES: Record<CreditCategory, CategoryStyle> = {
@@ -35,7 +33,6 @@ export const CATEGORIES: Record<CreditCategory, CategoryStyle> = {
     statDot: 'bg-emerald-500',
     block: 'bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-900 dark:text-emerald-100 border-emerald-500',
     pillActive: 'text-emerald-600 dark:text-emerald-400',
-    drillType: '通識',
   },
   共同: {
     label: '共同',

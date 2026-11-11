@@ -2,6 +2,7 @@ import { Sidebar } from './components/catalog/Sidebar';
 import { Inspector } from './components/inspector/Inspector';
 import { Modals } from './components/modals/Modals';
 import { Navbar } from './components/navbar/Navbar';
+import { SyncNotice } from './components/navbar/SyncNotice';
 import { TimetableArea } from './components/timetable/TimetableArea';
 import { Rail } from './components/ui/Rail';
 import { useShortcuts } from './hooks/useShortcuts';
@@ -20,6 +21,7 @@ export function App() {
                     <Inspector />
                 </Rail>
             </main>
+            <SyncNotice />
             <Modals />
         </div>
     );

@@ -24,7 +24,7 @@ export function Navbar() {
                         <SidebarLeftIcon />
                     </IconButton>
                     <h1 className="hidden px-1 text-base font-semibold tracking-tight sm:block">
-                        SHI - <span className="hidden text-blue-600 dark:text-blue-400 sm:inline">CHILL</span>
+                        師憩 &nbsp; SHI - <span className="hidden text-blue-600 dark:text-blue-400 sm:inline">CHILL</span>
                     </h1>
                     <SemesterSelector />
                 </div>

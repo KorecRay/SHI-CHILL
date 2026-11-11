@@ -30,7 +30,7 @@ interface CatalogState {
   loadMore: () => Promise<void>;
   loadDepts: () => Promise<void>;
   upsert: (courses: Course[]) => void;
-  ensureCourses: (ids: string[]) => Promise<void>;
+  ensureCourses: (semester: string, ids: string[]) => Promise<void>;
 }
 
 let searchSeq = 0;
@@ -122,11 +122,15 @@ export const useCatalogStore = create<CatalogState>()(
 
       upsert: (courses) => set({ courseById: merge(get().courseById, courses) }),
 
-      ensureCourses: async (ids) => {
+      ensureCourses: async (semester, ids) => {
         const cache = get().courseById;
         const missing = ids.filter((id) => !cache[id]);
-        const found = await getCoursesByIds(missing).catch(() => [] as Course[]);
-        if (found.length) get().upsert(found);
+        if (missing.length === 0) return;
+        try {
+          get().upsert(await getCoursesByIds(semester, missing));
+        } catch (e) {
+          set({ error: `無法載入課表中的課程：${e instanceof Error ? e.message : '未知錯誤'}` });
+        }
       },
     }),
     {

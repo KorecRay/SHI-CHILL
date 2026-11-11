@@ -46,6 +46,7 @@ export function parseScheduleDoc(v: unknown): ScheduleDoc {
             colorMode: typeof s.colorMode === 'number' ? s.colorMode : 0,
             showPeriodTime: typeof s.showPeriodTime === 'boolean' ? s.showPeriodTime : true,
         },
+        version: Number(r.version) || 0,
         updatedAt: Number(r.updatedAt) || 0,
     };
 }

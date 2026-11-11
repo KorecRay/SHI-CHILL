@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkConflict, findConflicts } from './conflict';
-import { classify, computeCredits } from './credits';
+import { CREDIT_MAX, CREDIT_MIN, classify, computeCredits, creditLoad } from './credits';
 import { toGridBlocks } from './blocks';
 import { HISTORY_LIMIT, emptyHistory, pushHistory, redoHistory, undoHistory } from './history';
 import { parseTimeLocation } from './timeLocation';
@@ -137,5 +137,12 @@ describe('parseTimeLocation', () => {
   it('yields nothing for notes and empty text', () => {
     expect(parseTimeLocation('◎密集課程')).toEqual([]);
     expect(parseTimeLocation('')).toEqual([]);
+  });
+});
+
+describe('creditLoad', () => {
+  it('warns below the minimum and above the maximum, inclusive bounds are normal', () => {
+    const loads = [0, CREDIT_MIN - 0.5, CREDIT_MIN, CREDIT_MAX, CREDIT_MAX + 0.5].map(creditLoad);
+    expect(loads).toEqual(['under', 'under', 'normal', 'normal', 'over']);
   });
 });

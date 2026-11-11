@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { parseTimeLocation } from '../../FRONTEND/src/domain/timeLocation.ts';
+
+const BASE = process.env.API_BASE ?? 'http://localhost:8787';
+const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+const STATE = here('../.generated/smoke-user.json');
+const SEM = '115-1';
+
+async function call(method: string, path: string, opts: { token?: string; body?: unknown } = {}) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+      ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  });
+  return { status: res.status, data: (await res.json()) as any, headers: res.headers };
+}
+
+const doc = (ids: string[], baseVersion: number) => ({
+  semester: SEM,
+  majorDept: '資訊工程學系',
+  scheduledCourseIds: ids,
+  holdingCourseIds: ['3240'],
+  settings: { colorMode: 1, showPeriodTime: false },
+  baseVersion,
+});
+
+if (process.argv.includes('--check-persisted')) {
+  const { email, password } = JSON.parse(readFileSync(STATE, 'utf8'));
+  const login = await call('POST', '/api/auth/login', { body: { email, password } });
+  assert.equal(login.status, 200, 'login after restart');
+  const got = await call('GET', `/api/schedule?semester=${SEM}`, { token: login.data.token });
+  assert.equal(got.data.version, 1, 'version survives restart');
+  assert.deepEqual(got.data.scheduledCourseIds, ['2526'], 'schedule survives restart');
+  console.log('persisted schedule OK');
+  process.exit(0);
+}
+
+const email = `smoke_${Date.now()}@ntnu.edu.tw`;
+const password = 'correct-horse';
+
+const reg = await call('POST', '/api/auth/register', { body: { email, password, name: '測試', majorDept: '資訊工程學系' } });
+assert.equal(reg.status, 201, 'register');
+const token: string = reg.data.token;
+assert.equal(reg.data.user.majorDept, '資訊工程學系');
+
+assert.equal((await call('POST', '/api/auth/register', { body: { email: email.toUpperCase(), password, name: 'x', majorDept: 'y' } })).status, 409, 'duplicate email is 409, case-insensitive');
+assert.equal((await call('POST', '/api/auth/register', { body: { email: 'a@b.c', password: 'short', name: 'x', majorDept: 'y' } })).status, 400, 'short password is 400');
+assert.equal((await call('POST', '/api/auth/login', { body: { email, password: 'wrong-password' } })).status, 401, 'wrong password is 401');
+assert.equal((await call('POST', '/api/auth/login', { body: { email, password } })).status, 200, 'login');
+assert.equal((await call('GET', '/api/auth/me', { token })).data.user.email, email, 'me');
+assert.equal((await call('GET', '/api/auth/me', { token: token + 'x' })).status, 401, 'tampered token is 401');
+assert.equal((await call('GET', `/api/schedule?semester=${SEM}`)).status, 401, 'schedule needs auth');
+
+const src = new DatabaseSync(':memory:');
+src.exec(readFileSync(here('../../FRONTEND/src/data/sql/courses.sql'), 'utf8'));
+const count = (sql: string, ...p: string[]) => Number((src.prepare(sql).get(...p) as { n: number }).n);
+
+const all = await call('GET', `/api/courses?semester=${SEM}&pageSize=5`);
+assert.equal(all.data.total, count('SELECT COUNT(*) n FROM courses'), 'unfiltered total matches source');
+assert.equal(all.data.items.length, 5, 'page size honoured');
+
+const dept = await call('GET', `/api/courses?semester=${SEM}&dept=${encodeURIComponent('資訊工程學系')}`);
+assert.equal(dept.data.total, count('SELECT COUNT(*) n FROM courses WHERE department = ?', '資訊工程學系'), 'dept filter matches source');
+
+const q = await call('GET', `/api/courses?semester=${SEM}&q=${encodeURIComponent('體育')}`);
+assert.equal(q.data.total, count(`SELECT COUNT(*) n FROM courses WHERE course_name LIKE ?1 OR teacher LIKE ?1 OR course_code LIKE ?1 OR serial_no LIKE ?1 OR course_name_en LIKE ?1`, '%體育%'), 'keyword filter matches source');
+
+const rows = src.prepare('SELECT time_location FROM courses').all() as { time_location: string }[];
+const tuesdayP2 = rows.filter((r) => parseTimeLocation(r.time_location).some((s) => s.day === 2 && s.period === '2')).length;
+const slot = await call('GET', `/api/courses?semester=${SEM}&day=2&period=2`);
+assert.equal(slot.data.total, tuesdayP2, 'day/period filter matches parsed time_location');
+
+const byIds = (ids: string[]) => call('GET', `/api/courses/by-ids?semester=${SEM}&ids=${ids.join(',')}`);
+const picked = await byIds(['3240', 'missing', '2526', '3240']);
+assert.deepEqual(picked.data.map((c: { id: string }) => c.id), ['3240', '2526'], 'by-ids keeps request order, drops unknown and duplicate ids');
+assert.equal(picked.data[0].type, '體育', 'by-ids returns full Course objects');
+const many = (src.prepare('SELECT serial_no FROM courses ORDER BY serial_no DESC LIMIT 250').all() as { serial_no: string }[]).map((r) => r.serial_no);
+assert.deepEqual((await byIds(many)).data.map((c: { id: string }) => c.id), many, 'by-ids beyond the 100-param D1 limit');
+assert.deepEqual((await byIds([])).data, [], 'by-ids with no ids is []');
+assert.equal((await byIds(Array.from({ length: 601 }, (_, i) => `x${i}`))).status, 400, 'by-ids caps at 600');
+
+const depts = await call('GET', `/api/courses/depts?semester=${SEM}`);
+assert.equal(depts.data.length, count('SELECT COUNT(DISTINCT department) n FROM courses'), 'depts');
+assert.equal((await call('GET', '/api/courses?semester=999-9')).status, 400, 'unknown semester is 400');
+assert.equal((await call('GET', '/api/courses?semester=115-1;DROP TABLE x')).status, 400, 'semester never reaches SQL');
+
+const empty = await call('GET', `/api/schedule?semester=${SEM}`, { token });
+assert.equal(empty.data.version, 0, 'new user starts at version 0');
+
+const first = await call('PUT', '/api/schedule', { token, body: doc(['2526'], 0) });
+assert.equal(first.status, 200, 'first put');
+assert.equal(first.data.version, 1);
+
+const stale = await call('PUT', '/api/schedule', { token, body: doc(['9999'], 0) });
+assert.equal(stale.status, 409, 'stale baseVersion is 409');
+assert.deepEqual(stale.data.current.scheduledCourseIds, ['2526'], '409 returns the newer doc');
+
+const got = await call('GET', `/api/schedule?semester=${SEM}`, { token });
+assert.deepEqual(got.data.scheduledCourseIds, ['2526'], 'stale write did not land');
+assert.deepEqual(got.data.settings, { colorMode: 1, showPeriodTime: false }, 'settings round-trip');
+
+assert.equal((await call('PUT', '/api/schedule', { token, body: { ...doc([], 1), scheduledCourseIds: 'nope' } })).status, 400, 'malformed body is 400');
+
+const pre = await fetch(BASE + '/api/schedule', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization' } });
+assert.equal(pre.headers.get('access-control-allow-origin'), 'http://localhost:5173', 'CORS preflight allows dev origin');
+
+mkdirSync(here('../.generated'), { recursive: true });
+writeFileSync(STATE, JSON.stringify({ email, password }));
+console.log('smoke OK');
