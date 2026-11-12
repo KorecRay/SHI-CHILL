@@ -17,7 +17,7 @@ const TYPE_OPTIONS = [
 
 const PERIOD_BUTTON = 'whitespace-nowrap rounded-[10px] py-1 text-xs tabular-nums transition-colors';
 const PERIOD_ON = 'bg-white font-medium text-blue-600 shadow-sm dark:bg-neutral-700 dark:text-blue-400';
-const PERIOD_OFF = 'text-slate-500 hover:bg-black/[0.04] dark:text-neutral-400 dark:hover:bg-white/[0.06]';
+const PERIOD_OFF = 'text-slate-700 hover:bg-black/[0.04] dark:text-neutral-400 dark:hover:bg-white/[0.06]';
 
 const SELECT =
   'w-full cursor-pointer rounded-xl bg-black/[0.04] px-3 py-2 pr-8 text-sm outline-none focus:ring-2 focus:ring-blue-500/30 dark:bg-white/[0.08]';
@@ -42,15 +42,15 @@ export function SearchFilterBar() {
   return (
     <div className="space-y-2.5 px-4 pb-3">
       <label className="flex items-center gap-2 rounded-xl bg-black/[0.04] px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500/30 dark:bg-white/[0.08]">
-        <SearchIcon className="shrink-0 text-slate-400" />
+        <SearchIcon className="shrink-0 text-slate-600 dark:text-slate-400" />
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="搜尋課名、教師、課號"
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
+          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-500 dark:placeholder:text-slate-400"
         />
         {text && (
-          <button type="button" aria-label="清除搜尋" onClick={() => setText('')} className="text-slate-400">
+          <button type="button" aria-label="清除搜尋" onClick={() => setText('')} className="text-slate-600 dark:text-slate-400">
             <XIcon />
           </button>
         )}
@@ -71,10 +71,10 @@ export function SearchFilterBar() {
             </option>
           ))}
         </select>
-        <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-slate-400" />
       </div>
       <div className="space-y-1">
-        <div className="px-1 text-[11px] text-slate-400">星期</div>
+        <div className="px-1 text-[11px] text-slate-600 dark:text-slate-400">星期</div>
         <SegmentedControl
           ariaLabel="星期"
           options={DAY_OPTIONS}
@@ -83,7 +83,7 @@ export function SearchFilterBar() {
         />
       </div>
       <div className="space-y-1">
-        <div className="px-1 text-[11px] text-slate-400">時段</div>
+        <div className="px-1 text-[11px] text-slate-600 dark:text-slate-400">時段</div>
         <div role="group" aria-label="時段" className="grid grid-cols-8 gap-0.5 rounded-xl bg-black/[0.05] p-0.5 dark:bg-white/10">
           <button
             type="button"
@@ -108,7 +108,7 @@ export function SearchFilterBar() {
         </div>
       </div>
       <div className="space-y-1">
-        <div className="px-1 text-[11px] text-slate-400">課程分類</div>
+        <div className="px-1 text-[11px] text-slate-600 dark:text-slate-400">課程分類</div>
         <SegmentedControl
           ariaLabel="課程分類"
           options={TYPE_OPTIONS}
@@ -116,7 +116,7 @@ export function SearchFilterBar() {
           onChange={(type) => setFilters({ type })}
         />
       </div>
-      <div className="px-1 text-xs tabular-nums text-slate-400">共 {total} 門課</div>
+      <div className="px-1 text-xs tabular-nums text-slate-600 dark:text-slate-400">共 {total} 門課</div>
     </div>
   );
 }

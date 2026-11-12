@@ -35,7 +35,7 @@ export function HoldingArea() {
           disabled={held.length === 0}
           title="清空暫存"
           aria-label="清空暫存"
-          className="text-base text-slate-400 transition hover:text-rose-500 disabled:opacity-30 disabled:hover:text-slate-400"
+          className="text-base text-slate-600 dark:text-slate-400 transition hover:text-rose-500 disabled:opacity-30 disabled:hover:text-slate-600 dark:disabled:hover:text-slate-400"
         >
           <TrashIcon />
         </button>
@@ -52,7 +52,7 @@ export function HoldingArea() {
             className="group relative h-[4.25rem] w-36 shrink-0 cursor-pointer rounded-2xl border border-amber-500/20 bg-amber-500/10 p-2.5"
           >
             <div className="truncate text-sm font-semibold">{c.name}</div>
-            <div className="truncate text-xs tabular-nums text-slate-500 dark:text-neutral-400">
+            <div className="truncate text-xs tabular-nums text-slate-700 dark:text-neutral-400">
               {c.credits} 學分 · {c.teacher}
             </div>
             <button
@@ -72,7 +72,7 @@ export function HoldingArea() {
           className={`flex h-[4.25rem] min-w-[9rem] flex-1 items-center justify-center rounded-2xl border border-dashed text-xs transition-colors ${
             accepting
               ? 'border-blue-500/60 bg-blue-500/5 text-blue-500'
-              : 'border-slate-300 text-slate-400 dark:border-neutral-700'
+              : 'border-slate-300 text-slate-600 dark:text-slate-400 dark:border-neutral-700'
           }`}
         >
           拖曳至此暫存

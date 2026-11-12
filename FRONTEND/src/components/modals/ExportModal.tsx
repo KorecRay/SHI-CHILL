@@ -50,7 +50,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      {preview.state === 'loading' && <div className="py-16 text-center text-sm text-slate-400">產生預覽中…</div>}
+      {preview.state === 'loading' && <div className="py-16 text-center text-sm text-slate-600 dark:text-slate-400">產生預覽中…</div>}
       {preview.state === 'error' && <div className="rounded-xl bg-rose-500/10 p-3 text-sm text-rose-500">{preview.message}</div>}
       {preview.state === 'ready' && (
         <img src={preview.url} alt="課表預覽" className="w-full rounded-xl border border-black/10 bg-white" />

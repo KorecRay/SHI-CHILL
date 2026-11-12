@@ -42,7 +42,7 @@ export function SegmentedControl({ options, value, onChange, activeClassFor, cla
                         role="tab"
                         aria-selected={active}
                         onClick={() => onChange(o.key)}
-                        className={`relative z-10 truncate rounded-[10px] px-2 py-1 text-xs transition-colors ${active ? (activeClassFor?.(o.key) ?? DEFAULT_ACTIVE) : 'text-slate-500 dark:text-neutral-400'
+                        className={`relative z-10 truncate rounded-[10px] px-2 py-1 text-xs transition-colors ${active ? (activeClassFor?.(o.key) ?? DEFAULT_ACTIVE) : 'text-slate-700 dark:text-neutral-400'
                             }`}
                     >
                         {o.label}

@@ -10,7 +10,7 @@ import { Modal } from './Modal';
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex gap-3 py-1.5 text-sm">
-      <dt className="w-24 shrink-0 text-slate-500 dark:text-neutral-400">{label}</dt>
+      <dt className="w-24 shrink-0 text-slate-700 dark:text-neutral-400">{label}</dt>
       <dd className="min-w-0 flex-1 break-words">{value || '—'}</dd>
     </div>
   );
@@ -29,7 +29,7 @@ export function CourseDetailModal({ courseId, onClose }: { courseId: string; onC
   if (!course) {
     return (
       <Modal title="課程詳情" onClose={onClose}>
-        <p className="text-sm text-slate-500">找不到這門課的資料。</p>
+        <p className="text-sm text-slate-700 dark:text-slate-500">找不到這門課的資料。</p>
       </Modal>
     );
   }

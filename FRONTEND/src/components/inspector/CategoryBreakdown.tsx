@@ -22,7 +22,7 @@ export function CategoryBreakdown({ summary }: { summary: CreditSummary }) {
               active ? 'border-blue-500/50 ring-2 ring-blue-500/20' : 'border-black/[0.03] dark:border-white/[0.05]'
             }`}
           >
-            <div className="flex items-center gap-1 text-xs text-slate-500 dark:text-neutral-400">
+            <div className="flex items-center gap-1 text-xs text-slate-700 dark:text-neutral-400">
               <span className={`h-1.5 w-1.5 rounded-full ${style.statDot}`} />
               {c}
             </div>

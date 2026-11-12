@@ -3,7 +3,7 @@ import { retrySync, useSyncStatus, type SyncStatus } from '../../stores/syncEngi
 import { CheckCircleIcon, CloudIcon, SpinnerIcon } from '../ui/icons';
 
 const VIEW: Record<SyncStatus, { label: string; tone: string; icon: ReactNode }> = {
-    local: { label: '本機儲存', tone: 'text-slate-500 dark:text-neutral-400', icon: <CloudIcon /> },
+    local: { label: '本機儲存', tone: 'text-slate-700 dark:text-neutral-400', icon: <CloudIcon /> },
     saved: { label: '已儲存', tone: 'text-emerald-500', icon: <CheckCircleIcon /> },
     pending: { label: '待儲存…', tone: 'text-amber-500', icon: <CloudIcon /> },
     saving: { label: '儲存中…', tone: 'text-blue-500', icon: <SpinnerIcon className="animate-spin" /> },

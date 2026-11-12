@@ -11,7 +11,7 @@ export function MajorSelectorCard() {
   return (
     <div className="rounded-2xl border border-black/[0.04] bg-black/[0.02] p-3 dark:border-white/[0.06] dark:bg-white/[0.03]">
       <label className="block">
-        <span className="text-xs text-slate-500 dark:text-neutral-400">主修系所</span>
+        <span className="text-xs text-slate-700 dark:text-neutral-400">主修系所</span>
         <span className="relative mt-1 flex items-center">
           <select
             value={majorDept}
@@ -24,7 +24,7 @@ export function MajorSelectorCard() {
               </option>
             ))}
           </select>
-          <ChevronDownIcon className="pointer-events-none absolute right-0 text-slate-400" />
+          <ChevronDownIcon className="pointer-events-none absolute right-0 text-slate-600 dark:text-slate-400" />
         </span>
       </label>
     </div>

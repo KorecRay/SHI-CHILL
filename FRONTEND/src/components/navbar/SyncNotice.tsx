@@ -29,7 +29,7 @@ export function SyncNotice() {
           type="button"
           onClick={dismissSyncNotice}
           aria-label="關閉提示"
-          className="shrink-0 rounded-full p-0.5 text-slate-400 transition hover:bg-black/5 hover:text-slate-600 dark:hover:bg-white/10"
+          className="shrink-0 rounded-full p-0.5 text-slate-600 dark:text-slate-400 transition hover:bg-black/5 hover:text-slate-900 dark:hover:text-slate-600 dark:hover:bg-white/10"
         >
           <XIcon />
         </button>

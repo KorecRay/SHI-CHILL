@@ -28,7 +28,7 @@ export function CourseCard({ course }: { course: Course }) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="truncate font-semibold tracking-tight">{course.name}</div>
-          <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-neutral-400">
+          <div className="mt-0.5 truncate text-xs text-slate-700 dark:text-neutral-400">
             {course.code} · {course.teacher || '未定'} · <span className="tabular-nums">{course.credits}</span> 學分
           </div>
         </div>
@@ -37,11 +37,11 @@ export function CourseCard({ course }: { course: Course }) {
       </div>
       <div className="mt-2 flex items-center gap-1.5">
         <CategoryBadge category={classify(course, majorDept)} />
-        <span className="truncate text-xs text-slate-400">{course.dept}</span>
+        <span className="truncate text-xs text-slate-600 dark:text-slate-400">{course.dept}</span>
       </div>
-      <div className="mt-1.5 truncate text-xs tabular-nums text-slate-500 dark:text-neutral-400">
+      <div className="mt-1.5 truncate text-xs tabular-nums text-slate-700 dark:text-neutral-400">
         {describeSlots(course)}
-        {describeLocations(course) && <span className="text-slate-400"> · {describeLocations(course)}</span>}
+        {describeLocations(course) && <span className="text-slate-600 dark:text-slate-400"> · {describeLocations(course)}</span>}
       </div>
     </div>
   );

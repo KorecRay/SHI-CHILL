@@ -51,7 +51,7 @@ export function TimetableGrid() {
             >
                 <div />
                 {DAYS.map((d) => (
-                    <div key={d.id} className="flex items-center justify-center text-xs font-semibold text-slate-500 dark:text-neutral-400">
+                    <div key={d.id} className="flex items-center justify-center text-xs font-semibold text-slate-700 dark:text-neutral-400">
                         週{d.label}
                     </div>
                 ))}
@@ -62,9 +62,9 @@ export function TimetableGrid() {
                         style={{ gridRow: i + 2, gridColumn: 1 }}
                         className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 ${CELL}`}
                     >
-                        <span className="font-bold text-slate-400 dark:text-neutral-500">{p.id}</span>
+                        <span className="font-bold text-slate-600 dark:text-neutral-500">{p.id}</span>
                         {showTime && (
-                            <span className="text-[10px] leading-tight tabular-nums text-slate-400">
+                            <span className="text-[10px] leading-tight tabular-nums text-slate-600 dark:text-slate-400">
                                 {p.start}
                                 <br />
                                 {p.end}

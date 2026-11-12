@@ -35,7 +35,7 @@ export function VirtualCourseList() {
     <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4" data-testid="course-list">
       {error && <div className="rounded-xl bg-rose-500/10 p-3 text-sm text-rose-500">{error}</div>}
       {!error && courses.length === 0 && !loading && (
-        <div className="py-12 text-center text-sm text-slate-400">沒有符合條件的課程</div>
+        <div className="py-12 text-center text-sm text-slate-600 dark:text-slate-400">沒有符合條件的課程</div>
       )}
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         {items.map((v) => {
@@ -54,7 +54,7 @@ export function VirtualCourseList() {
           );
         })}
       </div>
-      {loading && <div className="py-3 text-center text-xs text-slate-400">載入中…</div>}
+      {loading && <div className="py-3 text-center text-xs text-slate-600 dark:text-slate-400">載入中…</div>}
     </div>
   );
 }

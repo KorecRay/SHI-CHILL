@@ -89,13 +89,13 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                 {mode === 'register' && (
                     <div className="relative">
                         <select
-                            className={`${FIELD} pr-8 ${!majorDept ? 'text-slate-400 dark:text-neutral-500' : ''}`}
+                            className={`${FIELD} pr-8 ${!majorDept ? 'text-slate-600 dark:text-neutral-500' : ''}`}
                             value={majorDept}
                             onChange={(e) => setMajorDept(e.target.value)}
                             aria-label="主修系所"
                             required
                         >
-                            <option value="" disabled className="text-slate-400 dark:text-neutral-500">
+                            <option value="" disabled className="text-slate-600 dark:text-neutral-500">
                                 請選擇主修系所
                             </option>
                             {depts.map((d) => (
@@ -104,14 +104,14 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                                 </option>
                             ))}
                         </select>
-                        <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-slate-400" />
                     </div>
                 )}
                 {error && <div className="rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-rose-500">{error}</div>}
                 <Button type="submit" variant="primary" className="w-full" disabled={busy}>
                     {busy ? '處理中…' : mode === 'login' ? '登入' : '註冊'}
                 </Button>
-                <p className="text-center text-xs text-slate-400">未登入時課表只會存在這個瀏覽器。</p>
+                <p className="text-center text-xs text-slate-600 dark:text-slate-400">未登入時課表只會存在這個瀏覽器。</p>
             </form>
         </Modal>
     );
