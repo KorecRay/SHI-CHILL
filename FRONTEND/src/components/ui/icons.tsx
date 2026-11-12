@@ -77,6 +77,12 @@ export const InfoIcon = make(
         <path d="M12 11v5M12 8h.01" />
     </>,
 );
+export const MapPinIcon = make(
+    <>
+        <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" />
+        <circle cx="12" cy="10" r="2.3" />
+    </>,
+);
 export const XIcon = make(<path d="M6 6l12 12M18 6 6 18" />);
 export const TrashIcon = make(
     <>
