@@ -57,6 +57,10 @@ function initialSemester(): string {
   return COURSE_DATA_SEMESTER;
 }
 
+const DEFAULT_MAJOR = '資工系（學）';
+/** The old default matched no dept in the course data; schedules saved before the fix still carry it. */
+const LEGACY_MAJOR = '資訊工程學系';
+
 const snapshotOf = (s: ScheduleState): Snapshot => ({ scheduledIds: s.scheduledIds, holdingIds: s.holdingIds });
 
 function lookup(ids: string[]): Course[] {
@@ -81,7 +85,7 @@ export const useScheduleStore = create<ScheduleState>()((set, get) => {
 
   return {
     semester: initialSemester(),
-    majorDept: '資訊工程學系',
+    majorDept: DEFAULT_MAJOR,
     scheduledIds: [],
     holdingIds: [],
     settings: DEFAULT_SETTINGS,
@@ -147,7 +151,7 @@ export const useScheduleStore = create<ScheduleState>()((set, get) => {
 
     hydrate: (doc) =>
       set({
-        majorDept: doc.majorDept || get().majorDept,
+        majorDept: doc.majorDept === LEGACY_MAJOR ? DEFAULT_MAJOR : doc.majorDept || get().majorDept,
         scheduledIds: doc.scheduledCourseIds,
         holdingIds: doc.holdingCourseIds.filter((id) => !doc.scheduledCourseIds.includes(id)),
         settings: doc.settings,

@@ -48,6 +48,8 @@ export class UserDO extends DurableObject<Env> {
       version       INTEGER NOT NULL,
       updated_at    INTEGER NOT NULL
     )`);
+        // The frontend's old default major matched no dept in the course data; schedules saved before the fix carry it.
+        this.sql.exec(`UPDATE schedules SET major_dept = '資工系（學）' WHERE major_dept = '資訊工程學系'`);
     }
 
     getSchedule(semester: Semester): ScheduleDoc | null {

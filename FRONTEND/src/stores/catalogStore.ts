@@ -135,6 +135,9 @@ export const useCatalogStore = create<CatalogState>()(
     }),
     {
       name: 'ntnu.catalog.courses',
+      // Bump whenever courses.sql is re-imported, so cached rows (e.g. garbled teacher names) are refetched.
+      version: 1,
+      migrate: () => ({ courseById: {} }),
       partialize: (s) => ({ courseById: Object.fromEntries(Object.entries(s.courseById).slice(-CACHE_LIMIT)) }),
     },
   ),

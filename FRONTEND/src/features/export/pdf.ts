@@ -2,7 +2,11 @@ import { downloadBlob } from './download';
 
 export const EXPORT_ROOT_SELECTOR = '[data-export-root]';
 
-/** html2canvas cannot render backdrop-filter or dark translucency, so the clone is forced to light on white. */
+/**
+ * html2canvas cannot render backdrop-filter or dark translucency, so the clone is forced to light on white.
+ * It also draws CJK glyphs lower than the browser does, so an overflow-hidden line clips their bottom half.
+ * Extending each such clip box downward (and cancelling it with a negative margin) keeps the layout identical.
+ */
 export async function captureTimetable(): Promise<HTMLCanvasElement> {
   const el = document.querySelector<HTMLElement>(EXPORT_ROOT_SELECTOR);
   if (!el) throw new Error('找不到課表區域');
@@ -11,7 +15,13 @@ export async function captureTimetable(): Promise<HTMLCanvasElement> {
     backgroundColor: '#ffffff',
     scale: 2,
     useCORS: true,
-    onclone: (doc) => doc.documentElement.classList.remove('dark'),
+    onclone: (doc) => {
+      doc.documentElement.classList.remove('dark');
+      for (const line of doc.querySelectorAll<HTMLElement>(`${EXPORT_ROOT_SELECTOR} .truncate`)) {
+        line.style.paddingBottom = '0.5em';
+        line.style.marginBottom = '-0.5em';
+      }
+    },
   });
 }
 

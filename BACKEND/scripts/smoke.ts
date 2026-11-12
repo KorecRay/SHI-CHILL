@@ -31,7 +31,7 @@ function sessionOf(res: { headers: Headers }): string {
 
 const doc = (ids: string[], baseVersion: number) => ({
   semester: SEM,
-  majorDept: '資訊工程學系',
+  majorDept: '資工系（學）',
   scheduledCourseIds: ids,
   holdingCourseIds: ['3240'],
   settings: { colorMode: 1, showPeriodTime: false },
@@ -52,11 +52,11 @@ if (process.argv.includes('--check-persisted')) {
 const email = `smoke_${Date.now()}@ntnu.edu.tw`;
 const password = 'correct-horse';
 
-const reg = await call('POST', '/api/auth/register', { body: { email, password, name: '測試', majorDept: '資訊工程學系' } });
+const reg = await call('POST', '/api/auth/register', { body: { email, password, name: '測試', majorDept: '資工系（學）' } });
 assert.equal(reg.status, 201, 'register');
 const session = sessionOf(reg);
 assert.equal(reg.data.token, undefined, 'token never appears in the body');
-assert.equal(reg.data.user.majorDept, '資訊工程學系');
+assert.equal(reg.data.user.majorDept, '資工系（學）');
 
 assert.equal((await call('POST', '/api/auth/register', { body: { email: email.toUpperCase(), password, name: 'x', majorDept: 'y' } })).status, 409, 'duplicate email is 409, case-insensitive');
 assert.equal((await call('POST', '/api/auth/register', { body: { email: 'a@b.c', password: 'short', name: 'x', majorDept: 'y' } })).status, 400, 'short password is 400');
@@ -80,8 +80,9 @@ const all = await call('GET', `/api/courses?semester=${SEM}&pageSize=5`);
 assert.equal(all.data.total, count('SELECT COUNT(*) n FROM courses'), 'unfiltered total matches source');
 assert.equal(all.data.items.length, 5, 'page size honoured');
 
-const dept = await call('GET', `/api/courses?semester=${SEM}&dept=${encodeURIComponent('資訊工程學系')}`);
-assert.equal(dept.data.total, count('SELECT COUNT(*) n FROM courses WHERE department = ?', '資訊工程學系'), 'dept filter matches source');
+const dept = await call('GET', `/api/courses?semester=${SEM}&dept=${encodeURIComponent('資工系（學）')}`);
+assert.ok(dept.data.total > 0, 'dept filter finds courses');
+assert.equal(dept.data.total, count('SELECT COUNT(*) n FROM courses WHERE department = ?', '資工系（學）'), 'dept filter matches source');
 
 const q = await call('GET', `/api/courses?semester=${SEM}&q=${encodeURIComponent('體育')}`);
 assert.equal(q.data.total, count(`SELECT COUNT(*) n FROM courses WHERE course_name LIKE ?1 OR teacher LIKE ?1 OR course_code LIKE ?1 OR serial_no LIKE ?1 OR course_name_en LIKE ?1`, '%體育%'), 'keyword filter matches source');

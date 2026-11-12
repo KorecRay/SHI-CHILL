@@ -82,7 +82,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       email,
       password: str(b.password),
       name: str(b.name),
-      majorDept: str(b.majorDept) || '資訊工程學系',
+      majorDept: str(b.majorDept) || '資工系（學）',
     };
     users.set(user.id, user);
     startSession(res, user.id);

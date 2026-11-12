@@ -59,6 +59,16 @@ describe('credits', () => {
     expect(classify(course('x', [], { type: '選修' }), major)).toBe('選修');
   });
 
+  it('counts 微積分乙（一） as 必修 for the science and engineering majors that require it', () => {
+    const calcB1 = course('2787', [], { code: 'MAU0180', name: '微積分乙（一）', dept: '數學系（學）', type: '必修' });
+    for (const m of ['物理系（學）', '化學系（學）', '地科系（學）', '資工系（學）', '機電系（學）', '電機系（學）', '車能學位學程（學）', '工教系（學）', '光電學位學程（學）']) {
+      expect(classify(calcB1, m), m).toBe('必修');
+    }
+    expect(classify(calcB1, '企管系（學）')).toBe('外系');
+    expect(classify(calcB1, '資工系（碩）')).toBe('外系');
+    expect(classify(course('x', [], { code: 'MAU0181', dept: '數學系（學）' }), '資工系（學）')).toBe('外系');
+  });
+
   it('re-buckets the same courses when the major changes', () => {
     const list = [course('a', [], { credits: 3 }), course('b', [], { dept: '電機工程學系', credits: 2 })];
     const cs = computeCredits(list, major);
