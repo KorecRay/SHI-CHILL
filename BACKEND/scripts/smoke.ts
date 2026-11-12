@@ -3,6 +3,9 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseTimeLocation } from '../../FRONTEND/src/domain/timeLocation.ts';
+import type { CourseRating } from '../../FRONTEND/src/domain/types.ts';
+import { RATING_OVERRIDES } from './ratings/rating-overrides.ts';
+import { parseCourseInput, rateCourses } from './ratings/ratings.ts';
 
 const BASE = process.env.API_BASE ?? 'http://localhost:8787';
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -108,6 +111,24 @@ const many = (src.prepare('SELECT serial_no FROM courses ORDER BY serial_no DESC
 assert.deepEqual((await byIds(many)).data.map((c: { id: string }) => c.id), many, 'by-ids beyond the 100-param D1 limit');
 assert.deepEqual((await byIds([])).data, [], 'by-ids with no ids is []');
 assert.equal((await byIds(Array.from({ length: 601 }, (_, i) => `x${i}`))).status, 400, 'by-ids caps at 600');
+
+const sourceCourses = (src.prepare('SELECT * FROM courses').all() as Record<string, unknown>[]).map(parseCourseInput);
+const expectedRatings = new Map(
+    rateCourses(sourceCourses, RATING_OVERRIDES[SEM]).map((r, i): [string, CourseRating] => [
+        sourceCourses[i]!.serial_no,
+        { difficulty: r.difficulty, homework: r.homework, examProject: r.exam_project, gain: r.gain },
+    ]),
+);
+const expectedRating = (serial: string) => expectedRatings.get(serial);
+const rating3004: CourseRating = (await byIds(['3004'])).data[0].rating;
+assert.deepEqual(rating3004, expectedRating('3004'), 'by-ids rating matches rateCourses');
+assert.equal(rating3004.difficulty, 3.0, '3004 difficulty override applied');
+assert.equal(rating3004.examProject, 3.5, '3004 exam_project override applied');
+const ratedPage = (await call('GET', `/api/courses?semester=${SEM}`)).data.items as { id: string; rating: CourseRating | null }[];
+for (const c of ratedPage) {
+    assert.deepEqual(c.rating, expectedRating(c.id), `course ${c.id} rating matches rateCourses`);
+    for (const v of Object.values(c.rating ?? {})) assert.ok(v >= 1 && v <= 5, `course ${c.id} rating ${v} within 1.0-5.0`);
+}
 
 const depts = await call('GET', `/api/courses/depts?semester=${SEM}`);
 assert.equal(depts.data.length, count('SELECT COUNT(DISTINCT department) n FROM courses'), 'depts');

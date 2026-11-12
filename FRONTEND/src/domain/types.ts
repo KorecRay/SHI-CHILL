@@ -9,6 +9,13 @@ export interface TimeSlot {
     location: string;
 }
 
+export interface CourseRating {
+    difficulty: number;
+    homework: number;
+    examProject: number;
+    gain: number;
+}
+
 export interface Course {
     id: string;
     code: string;
@@ -18,6 +25,7 @@ export interface Course {
     credits: number;
     type: string;
     timeSlots: TimeSlot[];
+    rating: CourseRating | null;
     raw?: Record<string, unknown>;
 }
 

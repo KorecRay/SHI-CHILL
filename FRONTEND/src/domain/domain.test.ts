@@ -17,6 +17,7 @@ function course(id: string, slots: [Day, Period][], extra: Partial<Course> = {})
     credits: 3,
     type: '必修',
     timeSlots: slots.map(([day, period]) => ({ day, period, location: 'R' })),
+    rating: null,
     ...extra,
   };
 }

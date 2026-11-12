@@ -1,4 +1,5 @@
-import { PERIOD_IDS, type Course, type Day, type Period, type ScheduleDoc, type TimeSlot, type User } from '../domain/types';
+import { RATING_AXES, RATING_MAX, RATING_MIN } from '../domain/ratings';
+import { PERIOD_IDS, type Course, type CourseRating, type Day, type Period, type ScheduleDoc, type TimeSlot, type User } from '../domain/types';
 import { isRecord } from './client';
 
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback);
@@ -13,6 +14,20 @@ function parseSlot(v: unknown): TimeSlot | null {
     return { day: day as Day, period: period as Period, location: str(v.location) };
 }
 
+const isScore = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v) && v >= RATING_MIN && v <= RATING_MAX;
+
+export function parseRating(v: unknown): CourseRating | null {
+    if (!isRecord(v)) return null;
+    const out: Partial<CourseRating> = {};
+    for (const { key } of RATING_AXES) {
+        const score = v[key];
+        if (!isScore(score)) return null;
+        out[key] = score;
+    }
+    return out as CourseRating;
+}
+
 export function parseCourse(v: unknown): Course | null {
     if (!isRecord(v) || typeof v.id !== 'string') return null;
     const slots = Array.isArray(v.timeSlots) ? v.timeSlots : [];
@@ -25,6 +40,7 @@ export function parseCourse(v: unknown): Course | null {
         credits: Number(v.credits) || 0,
         type: str(v.type),
         timeSlots: slots.map(parseSlot).filter((s): s is TimeSlot => s !== null),
+        rating: parseRating(v.rating),
         raw: isRecord(v.raw) ? v.raw : undefined,
     };
 }

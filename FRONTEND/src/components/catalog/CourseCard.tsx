@@ -1,5 +1,6 @@
 import { classify } from '../../domain/credits';
 import { describeLocations, describeSlots } from '../../domain/format';
+import { RATING_AXES, formatScore } from '../../domain/ratings';
 import type { Course } from '../../domain/types';
 import { endDrag, startDrag } from '../../hooks/dragPayload';
 import { useScheduleStore } from '../../stores/scheduleStore';
@@ -13,6 +14,7 @@ export function CourseCard({ course }: { course: Course }) {
   const held = useScheduleStore((s) => s.holdingIds.includes(course.id));
   const editMode = useUiStore((s) => s.editMode);
   const openModal = useUiStore((s) => s.openModal);
+  const { rating } = course;
 
   return (
     <div
@@ -43,6 +45,11 @@ export function CourseCard({ course }: { course: Course }) {
         {describeSlots(course)}
         {describeLocations(course) && <span className="text-slate-600 dark:text-slate-400"> · {describeLocations(course)}</span>}
       </div>
+      {rating && (
+        <div className="mt-1 truncate text-xs tabular-nums text-slate-700 dark:text-neutral-400" data-testid="course-rating">
+          {RATING_AXES.map(({ key, label }) => `${label} ${formatScore(rating[key])}`).join(' · ')}
+        </div>
+      )}
     </div>
   );
 }

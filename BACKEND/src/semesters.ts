@@ -8,5 +8,10 @@ export function parseSemester(v: unknown): Semester | null {
 // Table names cannot be bound as SQL parameters, so they are only ever built from a whitelisted Semester.
 export function courseTables(s: Semester) {
     const suffix = s.replace('-', '_');
-    return { courses: `courses_${suffix}`, slots: `course_slots_${suffix}`, view: `course_view_${suffix}` };
+    return {
+        courses: `courses_${suffix}`,
+        slots: `course_slots_${suffix}`,
+        ratings: `course_ratings_${suffix}`,
+        view: `course_view_${suffix}`,
+    };
 }

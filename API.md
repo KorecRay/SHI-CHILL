@@ -70,6 +70,14 @@ interface Course {
   type: '必修' | '選修' | '通識' | '共同' | '體育';
   timeSlots: TimeSlot[];   // 由 time_location 解析，一節一筆；密集課程等沒有固定時間的課為 []
   raw: Record<string, string>;  // 原始欄位，key 為中文標籤，空值不出現
+  rating: CourseRating | null;  // 模擬評分，沒有資料時為 null
+}
+
+interface CourseRating {
+  difficulty: number;   // 難度，越高越難
+  homework: number;     // 作業量，越高越重
+  examProject: number;  // 考試／專案負擔，越高越重
+  gain: number;         // 收穫，越高越多
 }
 
 interface ScheduleSettings {
@@ -89,6 +97,8 @@ interface ScheduleDoc {
 ```
 
 `Course.type` 的分類規則：系所為「普通體育」是 `體育`，「共同科」是 `共同`，其餘依必／選欄位，`通` 為 `通識`，`必` 為 `必修`，其他為 `選修`。
+
+`Course.rating` 的四個分數都介於 1.0 和 5.0 之間，只到小數點後一位。四個分數要嘛同時都有，要嘛整個 `rating` 是 `null`，不會只缺其中一個。這些分數是模擬資料，不是真實的學生評價。分數來源是 `FRONTEND/src/data/sql/course_ratings.sql` (由 `npm run ratings:gen` 產生)，匯入課程時一起寫進 D1，每個學期一張表 (例如 `course_ratings_115_1`)。目前每門課都有評分，但前端仍要處理 `null`，mock 後端 (`dev:mock`) 也不會回傳這個欄位。
 
 `Course.raw` 可能出現的 key：`開課序號`、`英文名稱`、`系所代碼`、`組別`、`年級`、`班級`、`必／選`、`全／半`、`全英語`、`MOOCs`、`限性別`、`地點時間`、`限修人數`、`選修人數`、`授權碼人數`、`限修條件`、`備註`。數字欄位也是字串。
 
@@ -193,7 +203,8 @@ Response `200`：
         { "day": 2, "period": "3", "location": "和平 教404" },
         { "day": 2, "period": "4", "location": "和平 教404" }
       ],
-      "raw": { "開課序號": "1005", "英文名稱": "Data Structures", "系所代碼": "EU11", "必／選": "必", "全／半": "半", "地點時間": "二 2-4 和平 教404", "限修人數": "27", "選修人數": "14", "授權碼人數": "3" }
+      "raw": { "開課序號": "1005", "英文名稱": "Data Structures", "系所代碼": "EU11", "必／選": "必", "全／半": "半", "地點時間": "二 2-4 和平 教404", "限修人數": "27", "選修人數": "14", "授權碼人數": "3" },
+      "rating": { "difficulty": 2.3, "homework": 3.4, "examProject": 4.1, "gain": 2.1 }
     }
   ],
   "total": 3,

@@ -32,6 +32,17 @@ const RAW_LABELS: [column: string, label: string][] = [
 type Row = Record<string, unknown>;
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 
+// The rating columns are NOT NULL and the view LEFT JOINs them, so they are either all present or all NULL.
+const toRating = (r: Row) =>
+    r.difficulty === null
+        ? null
+        : {
+              difficulty: Number(r.difficulty),
+              homework: Number(r.homework),
+              examProject: Number(r.exam_project),
+              gain: Number(r.gain),
+          };
+
 function toCourse(r: Row) {
     const raw: Record<string, string> = {};
     for (const [col, label] of RAW_LABELS) {
@@ -48,6 +59,7 @@ function toCourse(r: Row) {
         type: text(r.category),
         timeSlots: parseTimeLocation(text(r.time_location)),
         raw,
+        rating: toRating(r),
     };
 }
 

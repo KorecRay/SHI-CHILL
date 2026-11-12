@@ -5,11 +5,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseTimeLocation } from '../../FRONTEND/src/domain/timeLocation.ts';
 import { courseTables, parseSemester } from '../src/semesters.ts';
+import { RATING_AXES, ratingsTableDdl } from './ratings/ratings.ts';
 
-const USAGE = 'usage: npm run import-courses -- <semester> <path/to/courses.sql> [--local|--remote]';
-const [semesterArg, sourceArg, target = '--local'] = process.argv.slice(2);
+const USAGE =
+  'usage: npm run import-courses -- <semester> <path/to/courses.sql> <path/to/course_ratings.sql> [--local|--remote]';
+const [semesterArg, sourceArg, ratingsArg, target = '--local'] = process.argv.slice(2);
 const semester = parseSemester(semesterArg);
-if (!semester || !sourceArg || !['--local', '--remote'].includes(target)) throw new Error(USAGE);
+if (!semester || !sourceArg || !ratingsArg || !['--local', '--remote'].includes(target)) throw new Error(USAGE);
 
 const COLUMNS = [
   'serial_no', 'course_code', 'dept_code', 'department', 'course_group', 'grade', 'class_name',
@@ -17,11 +19,15 @@ const COLUMNS = [
   'term_type', 'teacher', 'time_location', 'limit_count', 'enrolled_count', 'authorize_count',
   'restrictions', 'remarks',
 ] as const;
+const RATING_COLUMNS = ['serial_no', ...RATING_AXES] as const;
 const ROWS_PER_INSERT = 50;
 
 const source = new DatabaseSync(':memory:');
+source.exec('PRAGMA foreign_keys = ON;');
 source.exec(readFileSync(resolve(sourceArg), 'utf8'));
+source.exec(readFileSync(resolve(ratingsArg), 'utf8'));
 const rows = source.prepare(`SELECT ${COLUMNS.join(', ')} FROM courses ORDER BY serial_no`).all() as Record<string, unknown>[];
+const ratingRows = source.prepare(`SELECT ${RATING_COLUMNS.join(', ')} FROM course_ratings`).all() as Record<string, unknown>[];
 
 const lit = (v: unknown): string => {
   if (v === null || v === undefined) return 'NULL';
@@ -45,6 +51,7 @@ const slotRows = rows.flatMap((r) =>
 
 const sql = [
   `DROP VIEW IF EXISTS ${t.view};`,
+  `DROP TABLE IF EXISTS ${t.ratings};`,
   `DROP TABLE IF EXISTS ${t.slots};`,
   `DROP TABLE IF EXISTS ${t.courses};`,
   `CREATE TABLE ${t.courses} (
@@ -58,25 +65,30 @@ const sql = [
   `CREATE TABLE ${t.slots} (serial_no TEXT NOT NULL, day INTEGER NOT NULL, period TEXT NOT NULL, location TEXT NOT NULL);`,
   `CREATE INDEX idx_${t.slots}_serial ON ${t.slots}(serial_no);`,
   `CREATE INDEX idx_${t.slots}_time ON ${t.slots}(day, period);`,
+  ratingsTableDdl(t.ratings, t.courses),
   `CREATE VIEW ${t.view} AS
-SELECT *,
+SELECT c.*,
+  -- Keep in sync with categorizeCourse in scripts/ratings/ratings.ts.
   CASE
-    WHEN department = '普通體育' THEN '體育'
-    WHEN department = '共同科' THEN '共同'
-    WHEN course_type = '通' THEN '通識'
-    WHEN course_type = '必' THEN '必修'
+    WHEN c.department = '普通體育' THEN '體育'
+    WHEN c.department = '共同科' THEN '共同'
+    WHEN c.course_type = '通' THEN '通識'
+    WHEN c.course_type = '必' THEN '必修'
     ELSE '選修'
-  END AS category
-FROM ${t.courses};`,
+  END AS category,
+  r.difficulty, r.homework, r.exam_project, r.gain
+FROM ${t.courses} c
+LEFT JOIN ${t.ratings} r ON r.serial_no = c.serial_no;`,
   ...inserts(t.courses, COLUMNS, rows.map((r) => COLUMNS.map((c) => r[c]))),
   ...inserts(t.slots, ['serial_no', 'day', 'period', 'location'], slotRows),
+  ...inserts(t.ratings, RATING_COLUMNS, ratingRows.map((r) => RATING_COLUMNS.map((c) => r[c]))),
 ].join('\n\n');
 
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outFile = join(backendDir, '.generated', `${t.courses}.sql`);
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, sql);
-console.log(`${semester}: ${rows.length} courses, ${slotRows.length} slots -> ${outFile}`);
+console.log(`${semester}: ${rows.length} courses, ${slotRows.length} slots, ${ratingRows.length} ratings -> ${outFile}`);
 
 execFileSync('npx', ['wrangler', 'd1', 'execute', 'shichill-courses', target, `--file=${outFile}`, '--yes'], {
   cwd: backendDir,

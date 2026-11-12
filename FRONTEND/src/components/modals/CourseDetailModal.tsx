@@ -1,6 +1,8 @@
 import { classify } from '../../domain/credits';
 import { describeSlots } from '../../domain/format';
 import { dayLabel } from '../../domain/periods';
+import { RATING_AXES, formatScore, scorePercent } from '../../domain/ratings';
+import type { CourseRating } from '../../domain/types';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useScheduleStore } from '../../stores/scheduleStore';
 import { Button } from '../ui/Button';
@@ -13,6 +15,26 @@ function Row({ label, value }: { label: string; value: string }) {
       <dt className="w-24 shrink-0 text-slate-700 dark:text-neutral-400">{label}</dt>
       <dd className="min-w-0 flex-1 break-words">{value || '—'}</dd>
     </div>
+  );
+}
+
+function RatingBars({ rating }: { rating: CourseRating }) {
+  return (
+    <section aria-label="課程評分" className="mb-4">
+      <h3 className="mb-2 text-sm font-semibold">課程評分</h3>
+      <div className="space-y-2">
+        {RATING_AXES.map(({ key, label }) => (
+          <div key={key} className="flex items-center gap-3 text-sm">
+            <span className="w-20 shrink-0 text-slate-700 dark:text-neutral-400">{label}</span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/[0.05] dark:bg-white/10">
+              <div className="h-full rounded-full bg-blue-500" style={{ width: `${scorePercent(rating[key])}%` }} />
+            </div>
+            <span className="w-8 shrink-0 text-right tabular-nums">{formatScore(rating[key])}</span>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">模擬資料，僅供參考</p>
+    </section>
   );
 }
 
@@ -66,6 +88,7 @@ export function CourseDetailModal({ courseId, onClose }: { courseId: string; onC
         {scheduled && <span className="text-xs text-emerald-500">已排入課表</span>}
         {held && <span className="text-xs text-amber-500">暫存中</span>}
       </div>
+      {course.rating && <RatingBars rating={course.rating} />}
       <dl className="divide-y divide-black/5 dark:divide-white/10">
         <Row label="課號" value={course.code} />
         <Row label="開課系所" value={course.dept} />
