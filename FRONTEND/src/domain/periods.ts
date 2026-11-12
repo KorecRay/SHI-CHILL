@@ -1,4 +1,4 @@
-import type { Day, Period } from './types';
+import { PERIOD_IDS, type Day, type Period } from './types';
 
 export const PERIODS: { id: Period; start: string; end: string }[] = [
   { id: '0', start: '07:10', end: '08:00' },
@@ -33,4 +33,14 @@ export function periodIndex(p: Period): number {
 
 export function dayLabel(d: Day): string {
   return DAYS.find((x) => x.id === d)?.label ?? String(d);
+}
+
+/**
+ * Parses the `period` query value, e.g. "A,1,2,1" -> ['1', '2', 'A'] (deduped, in PERIOD_IDS order).
+ * Empty or missing means no period filter ([]); any unknown id makes the whole value invalid (null).
+ */
+export function parsePeriodList(raw: string | null | undefined): Period[] | null {
+  const parts = (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.some((p) => !(PERIOD_IDS as readonly string[]).includes(p))) return null;
+  return PERIOD_IDS.filter((id) => parts.includes(id));
 }

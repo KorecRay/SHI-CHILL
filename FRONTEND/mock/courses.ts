@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { SEMESTERS } from '../src/data/semesters';
+import { parsePeriodList } from '../src/domain/periods';
 import { parseTimeLocation } from '../src/domain/timeLocation';
 
 type Send = (res: ServerResponse, status: number, body: unknown) => void;
@@ -89,11 +90,11 @@ function toCourse(r: Row) {
   };
 }
 
-function search(p: URLSearchParams) {
+function search(p: URLSearchParams, periods: string[]) {
   const page = Math.max(1, intOrNull(p.get('page')) ?? 1);
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, intOrNull(p.get('pageSize')) ?? 50));
   const q = p.get('q')?.trim();
-  const params = [q ? `%${q}%` : null, p.get('dept') || null, p.get('type') || null, intOrNull(p.get('day')), p.get('period') || null];
+  const params = [q ? `%${q}%` : null, p.get('dept') || null, p.get('type') || null, intOrNull(p.get('day')), periods.length ? JSON.stringify(periods) : null];
   const filter = `
     (?1 IS NULL OR course_name LIKE ?1 OR teacher LIKE ?1 OR course_code LIKE ?1
       OR serial_no LIKE ?1 OR course_name_en LIKE ?1)
@@ -101,7 +102,7 @@ function search(p: URLSearchParams) {
     AND (?3 IS NULL OR category = ?3)
     AND ((?4 IS NULL AND ?5 IS NULL) OR EXISTS (
       SELECT 1 FROM course_slots s
-      WHERE s.serial_no = v.serial_no AND (?4 IS NULL OR s.day = ?4) AND (?5 IS NULL OR s.period = ?5)
+      WHERE s.serial_no = v.serial_no AND (?4 IS NULL OR s.day = ?4) AND (?5 IS NULL OR s.period IN (SELECT value FROM json_each(?5)))
     ))`;
   const d = courseDb();
   const total = Number((d.prepare(`SELECT COUNT(*) AS n FROM course_view v WHERE ${filter}`).get(...params) as Row).n) || 0;
@@ -130,7 +131,9 @@ export function handleCourses(path: string, url: URL, res: ServerResponse, send:
     return true;
   }
   if (path === '/courses') {
-    send(res, 200, search(url.searchParams));
+    const periods = parsePeriodList(url.searchParams.get('period'));
+    if (periods) send(res, 200, search(url.searchParams, periods));
+    else send(res, 400, { error: '不支援的節次' });
   } else if (path === '/courses/depts') {
     const rows = courseDb().prepare('SELECT DISTINCT department FROM courses ORDER BY department').all() as Row[];
     send(res, 200, rows.map((r) => text(r.department)));

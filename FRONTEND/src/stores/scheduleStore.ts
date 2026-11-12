@@ -39,7 +39,6 @@ interface ScheduleState {
   undo: () => void;
   redo: () => void;
   hydrate: (doc: Pick<ScheduleDoc, 'majorDept' | 'scheduledCourseIds' | 'holdingCourseIds' | 'settings'>) => void;
-  applyImport: (doc: Pick<ScheduleDoc, 'majorDept' | 'scheduledCourseIds' | 'holdingCourseIds' | 'settings'>) => void;
   setMajorDept: (dept: string) => void;
   setSemester: (semester: string) => void;
   setColorMode: (mode: number) => void;
@@ -155,18 +154,6 @@ export const useScheduleStore = create<ScheduleState>()((set, get) => {
         history: emptyHistory(),
         pendingConflict: null,
       }),
-
-    applyImport: (doc) => {
-      const s = get();
-      set({
-        scheduledIds: doc.scheduledCourseIds,
-        holdingIds: doc.holdingCourseIds,
-        majorDept: doc.majorDept || s.majorDept,
-        settings: doc.settings,
-        history: pushHistory(s.history, snapshotOf(s)),
-        revision: s.revision + 1,
-      });
-    },
 
     setMajorDept: (dept) => {
       if (dept === get().majorDept) return;

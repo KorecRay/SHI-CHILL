@@ -38,6 +38,7 @@ coverage/
 
 # Skill & Analysis Artifacts
 graphify-out/
+PLAN/
 
 # Database & SQLite files
 *.sqlite

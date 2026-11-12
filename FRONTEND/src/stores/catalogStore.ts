@@ -8,7 +8,7 @@ export interface CatalogFilters {
   q: string;
   dept: string;
   day: Day | null;
-  period: Period | '';
+  periods: Period[];
   type: string;
   semester: string;
 }
@@ -41,7 +41,7 @@ function apiQuery(f: CatalogFilters, page: number) {
     q: f.q.trim() || undefined,
     dept: f.dept || undefined,
     day: f.day ?? undefined,
-    period: f.period || undefined,
+    period: f.periods.join(',') || undefined,
     type: f.type || undefined,
     page,
     pageSize: PAGE_SIZE,
@@ -57,7 +57,7 @@ function merge(cache: Record<string, Course>, courses: Course[]): Record<string,
 export const useCatalogStore = create<CatalogState>()(
   persist(
     (set, get) => ({
-      filters: { q: '', dept: '', day: null, period: '', type: '', semester: COURSE_DATA_SEMESTER },
+      filters: { q: '', dept: '', day: null, periods: [], type: '', semester: COURSE_DATA_SEMESTER },
       resultIds: [],
       total: 0,
       page: 0,

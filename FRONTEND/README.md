@@ -17,15 +17,15 @@ npm run dev:mock
 
 開啟瀏覽器前往 http://localhost:5173 即可使用！
 
-- **接後端（預設）**：`npm run dev` 讀 `.env.development`，前端直接呼叫 `http://127.0.0.1:8787`，請求會經過後端 CORS 檢查，行為與正式部署相同。後端 CORS 只允許 `http://localhost:5173`，所以開發伺服器固定在 5173，被佔用時直接報錯。Cloudflare 部署後，把 `.env.development`（開發）與 `.env.production`（建置）的 `VITE_API_BASE` 換成正式網址即可。
+- **接後端（預設）**：`npm run dev` 讀 `.env.development`，Vite 把 `/api` 轉給本機後端 `http://127.0.0.1:8787`。與正式環境一樣同源，HttpOnly session cookie 才會送出，不需要 CORS。
 - **Mock 模式**：`npm run dev:mock`。`mock/` 在 Vite 開發伺服器內實作整套 API。課程路由用 Node 內建 SQLite 執行 `src/data/sql/courses.sql`，行為與 `BACKEND/src/routes/courses.ts` 相同；帳號與課表存在記憶體，重啟即清空。
-- **同源代理**：`npm run dev:api` 由 Vite 把 `/api` 轉給 `http://127.0.0.1:8787`，不經過 CORS，適合排除 CORS 問題時對照。API 規格見上層的 `API.md`。
+- **`npm run dev:api`**：與 `npm run dev` 相同的同源代理設定（`.env.api`）。API 規格見上層的 `API.md`。
 
 ## 指令
 
 | 指令 | 用途 |
 | --- | --- |
-| `npm run dev` | 啟動開發伺服器，直接呼叫本機後端 `http://127.0.0.1:8787`（`.env.development`） |
+| `npm run dev` | 啟動開發伺服器，`/api` 經 Vite 代理轉給本機後端 `http://127.0.0.1:8787`（`.env.development`） |
 | `npm run dev:mock` | 開發伺服器 + 明確以 mock 模式啟動 |
 | `npm run dev:api` | 開發伺服器，`/api` 經 Vite 代理轉給本機後端（`.env.api`） |
 | `npm run build` | `tsc -b` 型別檢查後建置生產環境包（輸出至 `dist/`） |

@@ -91,6 +91,14 @@ const tuesdayP2 = rows.filter((r) => parseTimeLocation(r.time_location).some((s)
 const slot = await call('GET', `/api/courses?semester=${SEM}&day=2&period=2`);
 assert.equal(slot.data.total, tuesdayP2, 'day/period filter matches parsed time_location');
 
+const inPeriods = (day: number | null, periods: string[]) =>
+  rows.filter((r) => parseTimeLocation(r.time_location).some((s) => (day === null || s.day === day) && periods.includes(s.period))).length;
+const tue23 = await call('GET', `/api/courses?semester=${SEM}&day=2&period=2,3`);
+assert.equal(tue23.data.total, inPeriods(2, ['2', '3']), 'multi-period filter is OR within the chosen day');
+const anyDay = await call('GET', `/api/courses?semester=${SEM}&period=1,2,A`);
+assert.equal(anyDay.data.total, inPeriods(null, ['1', '2', 'A']), 'multi-period filter without a day');
+assert.equal((await call('GET', `/api/courses?semester=${SEM}&period=1,Z`)).status, 400, 'unknown period is 400');
+
 const byIds = (ids: string[]) => call('GET', `/api/courses/by-ids?semester=${SEM}&ids=${ids.join(',')}`);
 const picked = await byIds(['3240', 'missing', '2526', '3240']);
 assert.deepEqual(picked.data.map((c: { id: string }) => c.id), ['3240', '2526'], 'by-ids keeps request order, drops unknown and duplicate ids');

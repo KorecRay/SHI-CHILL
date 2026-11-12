@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { DAYS } from '../../domain/periods';
-import type { Day } from '../../domain/types';
+import { DAYS, PERIODS } from '../../domain/periods';
+import { PERIOD_IDS, type Day, type Period } from '../../domain/types';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { ChevronDownIcon, SearchIcon, XIcon } from '../ui/icons';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -15,6 +15,10 @@ const TYPE_OPTIONS = [
   { key: '體育', label: '體育' },
 ];
 
+const PERIOD_BUTTON = 'whitespace-nowrap rounded-[10px] py-1 text-xs tabular-nums transition-colors';
+const PERIOD_ON = 'bg-white font-medium text-blue-600 shadow-sm dark:bg-neutral-700 dark:text-blue-400';
+const PERIOD_OFF = 'text-slate-500 hover:bg-black/[0.04] dark:text-neutral-400 dark:hover:bg-white/[0.06]';
+
 const SELECT =
   'w-full cursor-pointer rounded-xl bg-black/[0.04] px-3 py-2 pr-8 text-sm outline-none focus:ring-2 focus:ring-blue-500/30 dark:bg-white/[0.08]';
 
@@ -24,6 +28,10 @@ export function SearchFilterBar() {
   const total = useCatalogStore((s) => s.total);
   const setFilters = useCatalogStore((s) => s.setFilters);
   const [text, setText] = useState(filters.q);
+
+  const selectedPeriods = new Set(filters.periods);
+  const togglePeriod = (p: Period) =>
+    setFilters({ periods: PERIOD_IDS.filter((id) => (id === p ? !selectedPeriods.has(id) : selectedPeriods.has(id))) });
 
   useEffect(() => {
     if (text === filters.q) return;
@@ -73,6 +81,31 @@ export function SearchFilterBar() {
           value={filters.day === null ? '' : String(filters.day)}
           onChange={(k) => setFilters({ day: k === '' ? null : (Number(k) as Day) })}
         />
+      </div>
+      <div className="space-y-1">
+        <div className="px-1 text-[11px] text-slate-400">時段</div>
+        <div role="group" aria-label="時段" className="grid grid-cols-8 gap-0.5 rounded-xl bg-black/[0.05] p-0.5 dark:bg-white/10">
+          <button
+            type="button"
+            aria-pressed={filters.periods.length === 0}
+            onClick={() => setFilters({ periods: [] })}
+            className={`${PERIOD_BUTTON} ${filters.periods.length === 0 ? PERIOD_ON : PERIOD_OFF}`}
+          >
+            全部
+          </button>
+          {PERIODS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              title={`${p.start}–${p.end}`}
+              aria-pressed={selectedPeriods.has(p.id)}
+              onClick={() => togglePeriod(p.id)}
+              className={`${PERIOD_BUTTON} ${selectedPeriods.has(p.id) ? PERIOD_ON : PERIOD_OFF}`}
+            >
+              {p.id}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="space-y-1">
         <div className="px-1 text-[11px] text-slate-400">課程分類</div>

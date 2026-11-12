@@ -3,6 +3,7 @@ import { checkConflict, findConflicts } from './conflict';
 import { CREDIT_MAX, CREDIT_MIN, classify, computeCredits, creditLoad } from './credits';
 import { toGridBlocks } from './blocks';
 import { HISTORY_LIMIT, emptyHistory, pushHistory, redoHistory, undoHistory } from './history';
+import { parsePeriodList } from './periods';
 import { parseTimeLocation } from './timeLocation';
 import type { Course, Period, Day } from './types';
 
@@ -144,5 +145,21 @@ describe('creditLoad', () => {
   it('warns below the minimum and above the maximum, inclusive bounds are normal', () => {
     const loads = [0, CREDIT_MIN - 0.5, CREDIT_MIN, CREDIT_MAX, CREDIT_MAX + 0.5].map(creditLoad);
     expect(loads).toEqual(['under', 'under', 'normal', 'normal', 'over']);
+  });
+});
+
+describe('parsePeriodList', () => {
+  it('dedupes and orders by period sequence', () => {
+    expect(parsePeriodList('A,1, 10,1')).toEqual(['1', '10', 'A']);
+  });
+
+  it('treats an empty or missing value as no filter', () => {
+    expect(parsePeriodList('')).toEqual([]);
+    expect(parsePeriodList(null)).toEqual([]);
+  });
+
+  it('rejects the whole value when any period is unknown', () => {
+    expect(parsePeriodList('1,Z')).toBeNull();
+    expect(parsePeriodList('11')).toBeNull();
   });
 });

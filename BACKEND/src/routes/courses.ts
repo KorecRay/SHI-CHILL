@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { parsePeriodList } from '../../../FRONTEND/src/domain/periods.ts';
 import { parseTimeLocation } from '../../../FRONTEND/src/domain/timeLocation.ts';
 import type { AppEnv } from '../env';
 import { courseTables, parseSemester } from '../semesters';
@@ -60,6 +61,8 @@ export const courseRoutes = new Hono<AppEnv>()
         const semester = parseSemester(c.req.query('semester'));
         if (!semester) return c.json({ error: '不支援的學期' }, 400);
         const t = courseTables(semester);
+        const periods = parsePeriodList(c.req.query('period'));
+        if (!periods) return c.json({ error: '不支援的節次' }, 400);
 
         const page = Math.max(1, intOrNull(c.req.query('page')) ?? 1);
         const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, intOrNull(c.req.query('pageSize')) ?? 50));
@@ -69,7 +72,7 @@ export const courseRoutes = new Hono<AppEnv>()
             c.req.query('dept') || null,
             c.req.query('type') || null,
             intOrNull(c.req.query('day')),
-            c.req.query('period') || null,
+            periods.length ? JSON.stringify(periods) : null,
         ];
         const filter = `
       (?1 IS NULL OR course_name LIKE ?1 OR teacher LIKE ?1 OR course_code LIKE ?1
@@ -78,7 +81,7 @@ export const courseRoutes = new Hono<AppEnv>()
       AND (?3 IS NULL OR category = ?3)
       AND ((?4 IS NULL AND ?5 IS NULL) OR EXISTS (
         SELECT 1 FROM ${t.slots} s
-        WHERE s.serial_no = v.serial_no AND (?4 IS NULL OR s.day = ?4) AND (?5 IS NULL OR s.period = ?5)
+        WHERE s.serial_no = v.serial_no AND (?4 IS NULL OR s.day = ?4) AND (?5 IS NULL OR s.period IN (SELECT value FROM json_each(?5)))
       ))`;
 
         const db = c.env.COURSES_DB;
