@@ -19,14 +19,16 @@ export function ActionsSection() {
 
   return (
     <div className="space-y-2">
-      <Button variant="primary" className="w-full" onClick={() => openModal({ kind: 'export' })}>
-        <DownloadIcon />
-        下載 PDF
-      </Button>
-      <Button className="w-full" onClick={exportBackup}>
-        <FileIcon />
-        儲存專案 / 匯出 JSON
-      </Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="primary" className="w-full min-w-0 whitespace-nowrap" onClick={() => openModal({ kind: 'export' })}>
+          <DownloadIcon className="shrink-0" />
+          下載 PDF
+        </Button>
+        <Button className="w-full min-w-0 whitespace-nowrap" title="儲存專案 / 匯出 JSON" onClick={exportBackup}>
+          <FileIcon className="shrink-0" />
+          匯出 JSON
+        </Button>
+      </div>
       <Button
         variant="danger"
         className={`w-full ${armed ? '!bg-rose-500/10' : ''}`}

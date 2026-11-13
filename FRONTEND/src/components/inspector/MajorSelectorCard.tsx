@@ -1,6 +1,7 @@
 import { useScheduleStore } from '../../stores/scheduleStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { ChevronDownIcon } from '../ui/icons';
+import { MUTED } from './InspectorCard';
 
 export function MajorSelectorCard() {
   const majorDept = useScheduleStore((s) => s.majorDept);
@@ -9,9 +10,9 @@ export function MajorSelectorCard() {
   const options = depts.includes(majorDept) ? depts : [majorDept, ...depts];
 
   return (
-    <div className="rounded-2xl border border-black/[0.04] bg-black/[0.02] p-3 dark:border-white/[0.06] dark:bg-white/[0.03]">
+    <div className="rounded-2xl border border-black/[0.06] bg-white/80 p-3 dark:border-white/[0.08] dark:bg-neutral-800/60">
       <label className="block">
-        <span className="text-xs text-slate-700 dark:text-neutral-400">主修系所</span>
+        <span className={`text-xs ${MUTED}`}>主修系所</span>
         <span className="relative mt-1 flex items-center">
           <select
             value={majorDept}

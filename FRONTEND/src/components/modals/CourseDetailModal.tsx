@@ -121,7 +121,7 @@ export function CourseDetailModal({ courseId, onClose }: { courseId: string; onC
       )}
 
       {course.rating && (
-        <Section title="課程評分" aside={<span className="text-[11px] text-slate-500 dark:text-neutral-500">模擬資料，僅供參考</span>}>
+        <Section title="課程評分">
           <RatingBars rating={course.rating} />
         </Section>
       )}

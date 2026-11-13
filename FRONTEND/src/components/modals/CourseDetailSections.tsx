@@ -128,6 +128,7 @@ export function RatingBars({ rating }: { rating: CourseRating }) {
           <span className="w-8 shrink-0 text-right font-medium tabular-nums">{formatScore(rating[key])}</span>
         </div>
       ))}
+      <p className={`pt-0.5 text-[11px] ${muted}`}>5 分為最佳 · 模擬資料，僅供參考</p>
     </div>
   );
 }

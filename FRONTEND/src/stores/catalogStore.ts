@@ -136,7 +136,7 @@ export const useCatalogStore = create<CatalogState>()(
     {
       name: 'ntnu.catalog.courses',
       // Bump whenever the Course shape or courses.sql changes, so stale cached rows are refetched.
-      version: 2,
+      version: 3,
       migrate: () => ({ courseById: {} }),
       partialize: (s) => ({ courseById: Object.fromEntries(Object.entries(s.courseById).slice(-CACHE_LIMIT)) }),
     },
