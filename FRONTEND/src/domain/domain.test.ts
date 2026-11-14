@@ -3,6 +3,7 @@ import { checkConflict, findConflicts } from './conflict';
 import { CREDIT_MAX, CREDIT_MIN, classify, computeCredits, creditLoad } from './credits';
 import { toGridBlocks } from './blocks';
 import { HISTORY_LIMIT, emptyHistory, pushHistory, redoHistory, undoHistory } from './history';
+import { slotBlocks } from './format';
 import { parsePeriodList } from './periods';
 import { parseTimeLocation } from './timeLocation';
 import type { Course, Period, Day } from './types';
@@ -156,6 +157,27 @@ describe('creditLoad', () => {
   it('warns below the minimum and above the maximum, inclusive bounds are normal', () => {
     const loads = [0, CREDIT_MIN - 0.5, CREDIT_MIN, CREDIT_MAX, CREDIT_MAX + 0.5].map(creditLoad);
     expect(loads).toEqual(['under', 'under', 'normal', 'normal', 'over']);
+  });
+});
+
+describe('slotBlocks', () => {
+  it('merges consecutive periods in the same room and splits on a gap, a room change or another day', () => {
+    const c = course('x', [], {
+      timeSlots: [
+        { day: 3, period: '2', location: 'R1' },
+        { day: 1, period: '9', location: 'R1' },
+        { day: 1, period: '8', location: 'R1' },
+        { day: 1, period: '10', location: 'R1' },
+        { day: 1, period: 'A', location: 'R2' },
+        { day: 3, period: '4', location: 'R1' },
+      ],
+    });
+    expect(slotBlocks(c).map((b) => `${b.day}:${b.first}-${b.last}@${b.location} ${b.start}-${b.end}`)).toEqual([
+      '1:8-10@R1 15:30-18:20',
+      '1:A-A@R2 18:40-19:30',
+      '3:2-2@R1 09:10-10:00',
+      '3:4-4@R1 11:20-12:10',
+    ]);
   });
 });
 

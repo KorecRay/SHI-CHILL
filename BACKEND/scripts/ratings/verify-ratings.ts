@@ -41,7 +41,7 @@ const avgDifficulty = (c: CourseCategory): number => {
   return s.total / s.n;
 };
 for (const [harder, easier] of [['必修', '選修'], ['選修', '通識'], ['通識', '體育']] as const) {
-  assert.ok(avgDifficulty(harder) > avgDifficulty(easier), `avg difficulty ${harder} > ${easier}`);
+  assert.ok(avgDifficulty(harder) < avgDifficulty(easier), `avg difficulty score ${harder} < ${easier} (5 = easiest)`);
 }
 
 assert.ok(Object.keys(overrides).length > 0, `${SOURCE_SEMESTER} has overrides to check`);

@@ -1,45 +1,46 @@
 import { classify } from '../../domain/credits';
-import { describeSlots } from '../../domain/format';
-import { dayLabel } from '../../domain/periods';
-import { RATING_AXES, formatScore, scorePercent } from '../../domain/ratings';
-import type { CourseRating } from '../../domain/types';
+import type { Course } from '../../domain/types';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useScheduleStore } from '../../stores/scheduleStore';
+import { Badge, CategoryBadge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { CategoryBadge } from '../ui/Badge';
+import { Enrollment, FactGrid, KeyFacts, Notes, RatingBars, Schedule, Section } from './CourseDetailSections';
 import { Modal } from './Modal';
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex gap-3 py-1.5 text-sm">
-      <dt className="w-24 shrink-0 text-slate-700 dark:text-neutral-400">{label}</dt>
-      <dd className="min-w-0 flex-1 break-words">{value || '—'}</dd>
-    </div>
-  );
-}
+// raw fields that get their own place in the layout; everything else lands in 其他資訊.
+const SHOWN_ELSEWHERE = new Set(['英文名稱', '系所代碼', '必／選', '全／半', '全英語', '地點時間', '限修人數', '選修人數', '授權碼人數', '限修條件', '備註']);
+const SPAN_LABEL: Record<string, string> = { 全: '全年課', 半: '半年課' };
 
-function RatingBars({ rating }: { rating: CourseRating }) {
-  return (
-    <section aria-label="課程評分" className="mb-4">
-      <h3 className="mb-2 text-sm font-semibold">課程評分</h3>
-      <div className="space-y-2">
-        {RATING_AXES.map(({ key, label }) => (
-          <div key={key} className="flex items-center gap-3 text-sm">
-            <span className="w-20 shrink-0 text-slate-700 dark:text-neutral-400">{label}</span>
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/[0.05] dark:bg-white/10">
-              <div className="h-full rounded-full bg-blue-500" style={{ width: `${scorePercent(rating[key])}%` }} />
-            </div>
-            <span className="w-8 shrink-0 text-right tabular-nums">{formatScore(rating[key])}</span>
-          </div>
-        ))}
-      </div>
-      <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">模擬資料，僅供參考</p>
-    </section>
-  );
-}
+const text = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v).trim());
+const count = (v: unknown): number | undefined => {
+  const n = Number(text(v));
+  return text(v) !== '' && Number.isFinite(n) ? n : undefined;
+};
+const splitNotes = (v: unknown) =>
+  text(v)
+    .split('◎')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-const display = (v: unknown): string =>
-  v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+function details(course: Course) {
+  const raw = course.raw ?? {};
+  const enrolled = count(raw['選修人數']);
+  const limit = count(raw['限修人數']);
+  return {
+    englishName: text(raw['英文名稱']),
+    deptCode: text(raw['系所代碼']) || undefined,
+    span: SPAN_LABEL[text(raw['全／半'])],
+    englishTaught: text(raw['全英語']) === '是',
+    enrollment: enrolled !== undefined && limit !== undefined ? { enrolled, limit, authCodes: count(raw['授權碼人數']) } : null,
+    notes: [...splitNotes(raw['限修條件']), ...splitNotes(raw['備註'])],
+    other: [
+      ['課號', course.code] as [string, string],
+      ...Object.entries(raw)
+        .filter(([k]) => !SHOWN_ELSEWHERE.has(k))
+        .map(([k, v]): [string, string] => [k, text(v)]),
+    ].filter(([, v]) => v !== ''),
+  };
+}
 
 export function CourseDetailModal({ courseId, onClose }: { courseId: string; onClose: () => void }) {
   const course = useCatalogStore((s) => s.courseById[courseId]);
@@ -60,12 +61,14 @@ export function CourseDetailModal({ courseId, onClose }: { courseId: string; onC
     onClose();
     fn(course.id);
   };
+  const d = details(course);
+  const category = classify(course, majorDept);
 
   return (
     <Modal
       title={course.name}
       onClose={onClose}
-      widthClass="max-w-lg"
+      widthClass="max-w-xl"
       footer={
         <>
           {(scheduled || held) && (
@@ -83,26 +86,45 @@ export function CourseDetailModal({ courseId, onClose }: { courseId: string; onC
         </>
       }
     >
-      <div className="mb-3 flex items-center gap-2">
-        <CategoryBadge category={classify(course, majorDept)} />
-        {scheduled && <span className="text-xs text-emerald-500">已排入課表</span>}
-        {held && <span className="text-xs text-amber-500">暫存中</span>}
+      {d.englishName && <p className="-mt-3 mb-3 text-sm text-slate-600 dark:text-neutral-400">{d.englishName}</p>}
+      <div className="mb-4 flex flex-wrap items-center gap-1.5">
+        <CategoryBadge category={category} />
+        {course.type && course.type !== category && <Badge className="bg-black/[0.05] text-slate-700 dark:bg-white/10 dark:text-neutral-300">{course.type}</Badge>}
+        {d.span && <Badge className="bg-black/[0.05] text-slate-700 dark:bg-white/10 dark:text-neutral-300">{d.span}</Badge>}
+        {d.englishTaught && <Badge className="bg-sky-500/10 text-sky-700 dark:text-sky-300">全英語</Badge>}
+        {scheduled && <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">已排入課表</Badge>}
+        {held && <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400">暫存中</Badge>}
       </div>
-      {course.rating && <RatingBars rating={course.rating} />}
-      <dl className="divide-y divide-black/5 dark:divide-white/10">
-        <Row label="課號" value={course.code} />
-        <Row label="開課系所" value={course.dept} />
-        <Row label="授課教師" value={course.teacher} />
-        <Row label="學分" value={String(course.credits)} />
-        <Row label="課程類別" value={course.type} />
-        <Row label="上課時間" value={describeSlots(course)} />
-        {course.timeSlots.map((s, i) => (
-          <Row key={i} label={i === 0 ? '節次與教室' : ''} value={`週${dayLabel(s.day)} 第 ${s.period} 節　${s.location}`} />
-        ))}
-        {Object.entries(course.raw ?? {}).map(([k, v]) => (
-          <Row key={k} label={k} value={display(v)} />
-        ))}
-      </dl>
+
+      <KeyFacts course={course} deptCode={d.deptCode} />
+
+      <Section title="上課時間與地點">
+        <Schedule course={course} />
+      </Section>
+
+      {d.enrollment && (
+        <Section title="修課人數">
+          <Enrollment {...d.enrollment} />
+        </Section>
+      )}
+
+      {d.notes.length > 0 && (
+        <Section title="修課須知">
+          <Notes items={d.notes} />
+        </Section>
+      )}
+
+      {d.other.length > 0 && (
+        <Section title="其他資訊">
+          <FactGrid entries={d.other} />
+        </Section>
+      )}
+
+      {course.rating && (
+        <Section title="課程評分">
+          <RatingBars rating={course.rating} />
+        </Section>
+      )}
     </Modal>
   );
 }

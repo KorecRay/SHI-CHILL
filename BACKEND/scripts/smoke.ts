@@ -123,7 +123,7 @@ const expectedRating = (serial: string) => expectedRatings.get(serial);
 const rating3004: CourseRating = (await byIds(['3004'])).data[0].rating;
 assert.deepEqual(rating3004, expectedRating('3004'), 'by-ids rating matches rateCourses');
 assert.equal(rating3004.difficulty, 3.0, '3004 difficulty override applied');
-assert.equal(rating3004.examProject, 3.5, '3004 exam_project override applied');
+assert.equal(rating3004.examProject, 2.5, '3004 exam_project override applied');
 const ratedPage = (await call('GET', `/api/courses?semester=${SEM}`)).data.items as { id: string; rating: CourseRating | null }[];
 for (const c of ratedPage) {
     assert.deepEqual(c.rating, expectedRating(c.id), `course ${c.id} rating matches rateCourses`);

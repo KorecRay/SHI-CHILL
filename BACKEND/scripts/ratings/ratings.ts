@@ -162,6 +162,9 @@ function applyDelta(acc: Rating, delta: RatingDelta): void {
   }
 }
 
+// The clue tables score burden (higher = heavier); output flips these so 5 is always the best score.
+const FLIPPED_AXES: ReadonlySet<RatingAxis> = new Set(['difficulty', 'homework', 'exam_project']);
+
 function mockRating(course: CourseInput, override: RatingOverride | undefined): Rating {
   const raw: Rating = {
     difficulty: BASE_SCORE,
@@ -190,7 +193,8 @@ function mockRating(course: CourseInput, override: RatingOverride | undefined): 
   const rng = mulberry32(fnv1a32(course.serial_no));
   for (const axis of RATING_AXES) {
     const noisy = clampAndRound(raw[axis] + gaussianNoise(rng, NOISE_SIGMA));
-    raw[axis] = override?.[axis] ?? noisy;
+    const score = FLIPPED_AXES.has(axis) ? clampAndRound(6 - noisy) : noisy;
+    raw[axis] = override?.[axis] ?? score;
   }
   return raw;
 }
