@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectAlerts, type AlertContext } from './alerts';
+import { CATEGORY_LOAD_RULES, collectAlerts, type AlertContext } from './alerts';
 import { CREDIT_MAX, CREDIT_MIN } from './credits';
 import type { Course, Day, Period } from './types';
 
@@ -23,6 +23,7 @@ const ctx = (over: Partial<AlertContext> = {}): AlertContext => ({
     courses: [],
     totalCredits: NORMAL_CREDITS,
     holdingCount: 0,
+    majorDept: '資訊工程學系',
     ...over,
 });
 const ids = (c: AlertContext) => collectAlerts(c).map((a) => a.id);
@@ -117,11 +118,11 @@ describe('collectAlerts: unscheduled and holding', () => {
 
 describe('collectAlerts: empty schedule', () => {
     it('shows nothing with no courses and nothing held', () => {
-        expect(collectAlerts({ courses: [], totalCredits: 0, holdingCount: 0 })).toEqual([]);
+        expect(collectAlerts(ctx({ totalCredits: 0 }))).toEqual([]);
     });
 
     it('shows only the holding alert when courses are held but none scheduled', () => {
-        expect(ids({ courses: [], totalCredits: 0, holdingCount: 2 })).toEqual(['holding']);
+        expect(ids(ctx({ totalCredits: 0, holdingCount: 2 }))).toEqual(['holding']);
     });
 });
 
@@ -132,8 +133,37 @@ describe('collectAlerts: ordering', () => {
             course('b', dayOf(3, ['1', '2', '3', '4', '5', '6', '7', '8'])),
             course('c', []),
         ];
-        const alerts = collectAlerts({ courses, totalCredits: CREDIT_MAX + 3, holdingCount: 1 });
+        const alerts = collectAlerts(ctx({ courses, totalCredits: CREDIT_MAX + 3, holdingCount: 1 }));
         expect(alerts.map((a) => a.level)).toEqual(['warning', 'caution', 'caution', 'advisory', 'advisory', 'advisory']);
         expect(alerts.map((a) => a.id)).toEqual(['overload', 'early', 'full-day-3', 'evening', 'unscheduled', 'holding']);
+    });
+});
+
+describe('collectAlerts: category load', () => {
+    const elective = (id: string, credits = 3, dept = '資訊工程學系') => course(id, [], { type: '選修', credits, dept, name: id });
+
+    it('starts with the major-elective rule: 3+ credit courses, caution at 3, warning at 4', () => {
+        expect(CATEGORY_LOAD_RULES[0]).toEqual({ category: '選修', label: '系選修', minCredits: 3, caution: 3, warning: 4 });
+    });
+
+    it('cautions at three heavy major electives and names them', () => {
+        expect(find(ctx({ courses: ['甲', '乙', '丙'].map((n) => elective(n)) }), 'category-選修')).toEqual({
+            id: 'category-選修',
+            level: 'caution',
+            title: '系選修偏重',
+            detail: '3 門 3 學分以上：甲、乙、丙',
+        });
+    });
+
+    it('warns at four', () => {
+        expect(find(ctx({ courses: ['甲', '乙', '丙', '丁'].map((n) => elective(n)) }), 'category-選修')).toMatchObject({
+            level: 'warning',
+            title: '系選修過重',
+        });
+    });
+
+    it('ignores light electives, other departments, and required courses', () => {
+        const courses = [elective('甲'), elective('乙'), elective('輕', 2), elective('外', 3, '電機系（學）'), course('必', [], { credits: 3 })];
+        expect(ids(ctx({ courses }))).not.toContain('category-選修');
     });
 });

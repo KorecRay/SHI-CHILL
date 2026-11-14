@@ -19,8 +19,8 @@ export function Inspector() {
   const summary = useMemo(() => computeCredits(scheduled, majorDept), [scheduled, majorDept]);
   const stress = useMemo(() => computeStress({ courses: scheduled, totalCredits: summary.total }), [scheduled, summary.total]);
   const alerts = useMemo(
-    () => collectAlerts({ courses: scheduled, totalCredits: summary.total, holdingCount }),
-    [scheduled, summary.total, holdingCount],
+    () => collectAlerts({ courses: scheduled, totalCredits: summary.total, holdingCount, majorDept }),
+    [scheduled, summary.total, holdingCount, majorDept],
   );
 
   return (

@@ -2,24 +2,21 @@ import { STRESS_TIERS, stressTier, type StressResult, type StressTone } from '..
 import { InspectorCard, MUTED } from './InspectorCard';
 
 const TONE: Record<StressTone, { text: string; bar: string }> = {
+  blue: { text: 'text-sky-600 dark:text-sky-400', bar: 'bg-sky-500' },
   green: { text: 'text-emerald-600 dark:text-emerald-400', bar: 'bg-emerald-500' },
-  teal: { text: 'text-teal-600 dark:text-teal-400', bar: 'bg-teal-500' },
-  blue: { text: 'text-blue-600 dark:text-blue-400', bar: 'bg-blue-500' },
   amber: { text: 'text-amber-600 dark:text-amber-400', bar: 'bg-amber-500' },
   red: { text: 'text-rose-600 dark:text-rose-400', bar: 'bg-rose-500' },
 };
 
-const SEGMENTS = STRESS_TIERS.map((t, i) => ({ tone: t.tone, span: t.max - (STRESS_TIERS[i - 1]?.max ?? 0) }));
+const SWEET_SPOT = `${STRESS_TIERS[0]!.below}–${STRESS_TIERS[1]!.below}`;
+
+const SEGMENTS = STRESS_TIERS.map((t, i) => ({ tone: t.tone, span: Math.min(t.below, 100) - (STRESS_TIERS[i - 1]?.below ?? 0) }));
 
 export function StressCard({ stress }: { stress: StressResult | null }) {
   const tone = stress ? TONE[stress.tier.tone] : null;
   return (
     <InspectorCard
-      title={
-        <>
-          課程壓力 <span className="text-slate-500 dark:text-neutral-500">· 越低越好</span>
-        </>
-      }
+      title="課程壓力"
       aside={stress && stress.unrated > 0 && <span className={`text-[11px] ${MUTED}`}>{stress.unrated} 門無評分</span>}
       label="課程壓力"
       testId="stress-card"
@@ -32,7 +29,7 @@ export function StressCard({ stress }: { stress: StressResult | null }) {
             </span>
             <div>
               <div className={`text-sm font-semibold ${tone.text}`}>{stress.tier.slogan}</div>
-              <div className={`text-[11px] ${MUTED}`}>0 輕鬆 → 100 爆肝</div>
+              <div className={`text-[11px] ${MUTED}`}>{SWEET_SPOT} 最剛好</div>
             </div>
           </div>
           <div className="relative mt-3 pb-2">

@@ -1,6 +1,6 @@
-import { CREDIT_MAX, CREDIT_MIN, creditLoad } from './credits';
+import { CREDIT_MAX, CREDIT_MIN, classify, creditLoad } from './credits';
 import { PERIODS, dayLabel } from './periods';
-import type { Course, Day, Period } from './types';
+import type { Course, CreditCategory, Day, Period } from './types';
 
 export type AlertLevel = 'warning' | 'caution' | 'advisory';
 
@@ -15,6 +15,7 @@ export interface AlertContext {
     courses: Course[];
     totalCredits: number;
     holdingCount: number;
+    majorDept: string;
 }
 
 export interface AlertRule {
@@ -26,6 +27,19 @@ const LEVEL_ORDER: Record<AlertLevel, number> = { warning: 0, caution: 1, adviso
 const EARLY_PERIODS: ReadonlySet<Period> = new Set(['0', '1']);
 const EVENING_PERIODS: ReadonlySet<Period> = new Set(['A', 'B', 'C', 'D']);
 const FULL_DAY_PERIODS = 8;
+
+/** Too many heavy courses in one category: count those of at least minCredits, caution or warn at these counts. */
+export interface CategoryLoadRule {
+    category: CreditCategory;
+    label: string;
+    minCredits: number;
+    caution: number;
+    warning: number;
+}
+
+export const CATEGORY_LOAD_RULES: CategoryLoadRule[] = [
+    { category: '選修', label: '系選修', minCredits: 3, caution: 3, warning: 4 },
+];
 
 const weekday = (d: Day) => `週${dayLabel(d)}`;
 
@@ -61,6 +75,23 @@ export const ALERT_RULES: AlertRule[] = [
             totalCredits > 0 && creditLoad(totalCredits) === 'under'
                 ? [{ id: 'underload', level: 'caution', title: '低修', detail: `少於 ${CREDIT_MIN} 學分` }]
                 : [],
+    },
+    {
+        key: 'category-load',
+        check: ({ courses, majorDept }) =>
+            CATEGORY_LOAD_RULES.flatMap((rule) => {
+                const heavy = courses.filter((c) => c.credits >= rule.minCredits && classify(c, majorDept) === rule.category);
+                if (heavy.length < rule.caution) return [];
+                const warn = heavy.length >= rule.warning;
+                return [
+                    {
+                        id: `category-${rule.category}`,
+                        level: warn ? 'warning' : 'caution',
+                        title: `${rule.label}${warn ? '過重' : '偏重'}`,
+                        detail: `${heavy.length} 門 ${rule.minCredits} 學分以上：${heavy.map((c) => c.name).join('、')}`,
+                    } satisfies ScheduleAlert,
+                ];
+            }),
     },
     {
         key: 'early',
