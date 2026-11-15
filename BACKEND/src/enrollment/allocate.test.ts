@@ -1,0 +1,158 @@
+/// <reference types="node" />
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { allocate, type CourseLedger, type Pending, type Pool, takeReady, WINDOW_MS, type Write } from './allocate.ts';
+import type { Category, CourseOutcome, CourseRow, EnrollPhase, Submission } from './rules.ts';
+
+/** In-memory stand-in for the DO tables: builds ledgers the way the DO reads them and applies writes the way it stores them. */
+class Book {
+    courses = new Map<string, { category: Category; capacity: number; reservedSeats: number }>();
+    seats = new Map<string, Map<string, Pool>>();
+    lottery = new Map<string, Set<string>>();
+
+    ledgers(s: Submission): Map<string, CourseLedger> {
+        const out = new Map<string, CourseLedger>();
+        for (const { courseId } of s.courses) {
+            const c = this.courses.get(courseId);
+            if (!c) continue;
+            const seats = [...(this.seats.get(courseId) ?? new Map<string, Pool>()).entries()];
+            out.set(courseId, {
+                ...c,
+                takenReserved: seats.filter(([, p]) => p === 'reserved').length,
+                takenGeneral: seats.filter(([, p]) => p === 'general').length,
+                mySeat: this.seats.get(courseId)?.get(s.userId) ?? null,
+                myLottery: this.lottery.get(courseId)?.has(s.userId) ?? false,
+            });
+        }
+        return out;
+    }
+
+    apply(writes: Write[]): void {
+        for (const w of writes) {
+            if (w.kind === 'course') this.courses.set(w.courseId, { category: w.category, capacity: w.capacity, reservedSeats: w.reservedSeats });
+            if (w.kind === 'seat') {
+                const m = this.seats.get(w.courseId) ?? new Map<string, Pool>();
+                assert.ok(!m.has(w.userId), `${w.userId} never gets a second seat in ${w.courseId}`);
+                this.seats.set(w.courseId, m.set(w.userId, w.pool));
+            }
+            if (w.kind === 'lottery') this.lottery.set(w.courseId, (this.lottery.get(w.courseId) ?? new Set()).add(w.userId));
+        }
+    }
+
+    submit(phase: EnrollPhase, s: Submission): CourseOutcome[] {
+        const { results, writes } = allocate(phase, s, this.ledgers(s), s.ts);
+        this.apply(writes);
+        assert.deepEqual(results.map((r) => r.courseId), s.courses.map((c) => c.courseId), 'results follow the submission order');
+        return results.map((r) => r.outcome);
+    }
+
+    taken(courseId: string): number {
+        return this.seats.get(courseId)?.size ?? 0;
+    }
+}
+
+const course = (courseId: string, category: Category, capacity: number, extra: Partial<CourseRow> = {}): CourseRow => ({
+    courseId,
+    name: courseId,
+    category,
+    department: '資工系（學）',
+    capacity,
+    ...extra,
+});
+
+let seq = 0;
+const sub = (userId: string, ts: number, courses: CourseRow[], majorDept = '外系'): Submission => ({
+    requestId: `r${String(++seq).padStart(4, '0')}`,
+    userId,
+    majorDept,
+    ts,
+    courses,
+});
+
+describe('allocate', () => {
+    it('capacity 2, three submissions: the two earliest by ts are enrolled, the third is full', () => {
+        const book = new Book();
+        const cs = course('C1', '必修', 2);
+        const buffer: Pending[] = [
+            { submission: sub('u3', 30, [cs]), arrivedAt: 0 },
+            { submission: sub('u1', 10, [cs]), arrivedAt: 1 },
+            { submission: sub('u2', 20, [cs]), arrivedAt: 2 },
+        ];
+        const { ready } = takeReady(buffer, 2 + WINDOW_MS);
+        const outcomes = Object.fromEntries(ready.map((p) => [p.submission.userId, book.submit('phase1', p.submission)[0]]));
+        assert.deepEqual(outcomes, { u1: 'enrolled', u2: 'enrolled', u3: 'full' });
+        assert.equal(book.taken('C1'), 2);
+    });
+
+    it('a submission arriving late but stamped earlier is served first', () => {
+        const early = { submission: sub('late-arrival', 5, [course('C1', '必修', 1)]), arrivedAt: 50 };
+        const late = { submission: sub('early-arrival', 10, [course('C1', '必修', 1)]), arrivedAt: 0 };
+
+        const before = takeReady([late], WINDOW_MS);
+        assert.deepEqual(before.ready, [late], 'alone, the earlier arrival is released after the window');
+
+        const waiting = takeReady([late, early], WINDOW_MS);
+        assert.deepEqual(waiting.ready, [], 'the front (smaller ts) has not waited the full window, so nothing behind it goes');
+        assert.equal(waiting.wakeAt, 50 + WINDOW_MS);
+
+        const { ready } = takeReady([late, early], 50 + WINDOW_MS);
+        assert.deepEqual(ready.map((p) => p.submission.userId), ['late-arrival', 'early-arrival']);
+        const book = new Book();
+        assert.deepEqual(ready.map((p) => book.submit('phase1', p.submission)[0]), ['enrolled', 'full']);
+    });
+
+    it('the same user resubmitting gets already_enrolled and takes no extra seat', () => {
+        const book = new Book();
+        const cs = course('C1', '選修', 5);
+        assert.deepEqual(book.submit('phase1', sub('u1', 1, [cs])), ['enrolled']);
+        assert.deepEqual(book.submit('phase1', sub('u1', 2, [cs])), ['already_enrolled']);
+        assert.deepEqual(book.submit('phase1', sub('u1', 3, [cs, cs])), ['already_enrolled', 'already_enrolled']);
+        assert.equal(book.taken('C1'), 1);
+    });
+
+    it('reserved 1 + general 1: same dept takes the reserved seat, another dept the general one, the third is full', () => {
+        const book = new Book();
+        const cs = course('C1', '必修', 2, { reservedSeats: 1 });
+        assert.deepEqual(book.submit('phase1', sub('own', 1, [cs], '資工系（學）')), ['enrolled']);
+        assert.deepEqual(book.submit('phase1', sub('other', 2, [cs], '外系')), ['enrolled']);
+        assert.deepEqual(book.submit('phase1', sub('third', 3, [cs], '外系')), ['full']);
+        assert.deepEqual(Object.fromEntries(book.seats.get('C1') ?? []), { own: 'reserved', other: 'general' });
+
+        const fresh = new Book();
+        fresh.submit('phase1', sub('x1', 1, [cs], '外系'));
+        assert.deepEqual(fresh.submit('phase1', sub('x2', 2, [cs], '外系')), ['full'], 'other depts cannot take the reserved seat');
+        assert.deepEqual(fresh.submit('phase1', sub('own', 3, [cs], '資工系（學）')), ['enrolled'], 'it stays for the own dept');
+    });
+
+    it('lottery has no limit, and resubmitting gives already_registered', () => {
+        const book = new Book();
+        const ge = course('G1', '通識', 1);
+        for (let i = 0; i < 5; i += 1) assert.deepEqual(book.submit('phase1', sub(`u${i}`, i, [ge])), ['lottery_registered']);
+        assert.deepEqual(book.submit('phase1', sub('u0', 9, [ge])), ['already_registered']);
+        assert.equal(book.lottery.get('G1')?.size, 5);
+        assert.equal(book.taken('G1'), 0, 'lottery takes no seat');
+    });
+
+    it('one submission can be full, enrolled and registered at once', () => {
+        const book = new Book();
+        const hot = course('HOT', '必修', 1);
+        book.submit('phase1', sub('first', 1, [hot]));
+        const mixed = [hot, course('OPEN', '選修', 10), course('PE', '體育', 30), course('ZERO', '選修', 0)];
+        assert.deepEqual(book.submit('phase1', sub('me', 2, mixed)), ['full', 'enrolled', 'lottery_registered', 'full']);
+    });
+
+    it('closed: everything is not_open and nothing is written', () => {
+        const s = sub('u1', 1, [course('C1', '必修', 5), course('G1', '通識', 5)]);
+        const { results, writes } = allocate('closed', s, new Map(), 1);
+        assert.deepEqual(results.map((r) => [r.outcome, r.strategy]), [['not_open', null], ['not_open', null]]);
+        assert.deepEqual(writes, []);
+    });
+
+    it('phase2 makes every category first-come and ignores reserved seats', () => {
+        const book = new Book();
+        const ge = course('G1', '通識', 1);
+        const req = course('C1', '必修', 1, { reservedSeats: 1 });
+        assert.deepEqual(book.submit('phase2', sub('u1', 1, [ge, req])), ['enrolled', 'enrolled']);
+        assert.deepEqual(book.submit('phase2', sub('u2', 2, [ge])), ['full']);
+    });
+});

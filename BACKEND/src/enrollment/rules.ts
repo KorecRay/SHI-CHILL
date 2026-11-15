@@ -1,0 +1,82 @@
+export const ENROLL_PHASES = ['closed', 'phase1', 'phase2'] as const;
+export type EnrollPhase = (typeof ENROLL_PHASES)[number];
+export type OpenPhase = Exclude<EnrollPhase, 'closed'>;
+export type Strategy = 'fcfs' | 'lottery';
+
+/** Matches course_view_<semester>.category. */
+export const CATEGORIES = ['必修', '選修', '通識', '體育', '共同'] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export const parsePhase = (v: unknown): EnrollPhase | null => ENROLL_PHASES.find((p) => p === v) ?? null;
+export const parseCategory = (v: unknown): Category | null => CATEGORIES.find((c) => c === v) ?? null;
+
+/** Phase 2 only needs this table changed, not the allocation flow. */
+export const STRATEGY: Record<OpenPhase, Record<Category, Strategy>> = {
+    phase1: { 必修: 'fcfs', 選修: 'fcfs', 通識: 'lottery', 體育: 'lottery', 共同: 'lottery' },
+    phase2: { 必修: 'fcfs', 選修: 'fcfs', 通識: 'fcfs', 體育: 'fcfs', 共同: 'fcfs' },
+};
+
+export const strategyFor = (phase: EnrollPhase, category: Category): Strategy | null =>
+    phase === 'closed' ? null : STRATEGY[phase][category];
+
+export interface CourseRow {
+    courseId: string;
+    name: string;
+    category: Category;
+    department: string;
+    /** limit_count; <= 0 means no seats can be taken. */
+    capacity: number;
+    /** Seats held for the course's own department. Not in the course data yet, so the Worker leaves it out (0). */
+    reservedSeats?: number;
+}
+
+/** Reserved seats only apply to 必修 in phase 1, and never exceed capacity. */
+export function reservedSeats(phase: EnrollPhase, category: Category, course: Pick<CourseRow, 'capacity' | 'reservedSeats'>): number {
+    if (phase !== 'phase1' || category !== '必修') return 0;
+    return Math.max(0, Math.min(course.reservedSeats ?? 0, course.capacity));
+}
+
+export interface Submission {
+    requestId: string;
+    userId: string;
+    /** users.major_dept; equal to a course's department means the user may take its reserved seats. */
+    majorDept: string;
+    /** Date.now() in the Worker when the request arrived; the order of service. */
+    ts: number;
+    courses: CourseRow[];
+}
+
+export type CourseOutcome =
+    | 'enrolled'
+    | 'full'
+    | 'lottery_registered'
+    | 'already_enrolled'
+    | 'already_registered'
+    | 'not_open'
+    | 'not_found';
+
+export interface CourseResult {
+    courseId: string;
+    name: string;
+    strategy: Strategy | null;
+    outcome: CourseOutcome;
+}
+
+export interface EnrollResponse {
+    phase: EnrollPhase;
+    submittedAt: number;
+    results: CourseResult[];
+}
+
+export interface CourseStatus {
+    courseId: string;
+    /** fcfs: seats taken; lottery: entries registered. */
+    taken: number;
+    /** This user's standing for the course; null when they never submitted it. */
+    outcome: CourseOutcome | null;
+}
+
+export interface EnrollStatus {
+    phase: EnrollPhase;
+    courses: CourseStatus[];
+}

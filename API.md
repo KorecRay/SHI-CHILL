@@ -27,11 +27,12 @@
 
 | 狀態碼 | 意思 |
 |---|---|
-| 400 | 參數或 body 格式錯誤、不支援的學期 |
-| 401 | 沒帶 token、token 無效或過期、帳號密碼錯誤 |
-| 404 | 路由不存在 (`找不到路由`) |
+| 400 | 參數或 body 格式錯誤、不支援的學期、選課時課表是空的 |
+| 401 | 沒帶 token、token 無效或過期、帳號密碼錯誤、管理權杖錯誤 |
+| 404 | 路由不存在 (`找不到路由`)；伺服器沒設定 `ADMIN_TOKEN` 時的管理路由 |
 | 409 | Email 已被註冊；課表版本衝突 |
 | 500 | 伺服器錯誤 (`伺服器錯誤`)，細節只記在 Worker log |
+| 503 | 選課緩衝區遺失 (`請重新送出`)，原樣重送即可 |
 
 ### CORS
 
@@ -342,6 +343,124 @@ Response `409` (版本衝突)：
 
 `FRONTEND/src/stores/syncEngine.ts` 已經照這個流程實作。遇到 `409` 時以伺服器版本為準，丟掉這個分頁尚未儲存的修改，並由 `SyncNotice` 在畫面上方顯示提示，告訴使用者課表已在其他裝置更新。版本號以學期為單位，換學期或換帳號時要重新 `GET`。
 
+## 選課
+
+每個學期由一個 `EnrollmentDO` 排隊處理所有人的選課請求，依送出時間 (毫秒) 先後判定。選課的課程一律取自伺服器上**已儲存**的課表 (`PUT /api/schedule` 存進去的 `scheduledCourseIds`)，不接受前端另外送課號。所以送出前要確認課表已經同步完成。
+
+### 規則
+
+選課分三個階段，由管理員用 [`PUT /api/admin/enroll/phase`](#put-apiadminenrollphase) 切換：
+
+| 階段 | 必修、選修 | 通識、體育、共同 |
+|---|---|---|
+| `closed` | 不開放，每門課都回 `not_open` | 同左 |
+| `phase1` (第一階段) | 先搶先贏 (`fcfs`) | 抽籤登記 (`lottery`)，不限人數，目前只登記不開獎 |
+| `phase2` (加退選) | 先搶先贏 | 先搶先贏 |
+
+- 名額是課程的 `限修人數`。`限修人數` 為 0 或空白的課一律回 `full`。
+- 第一階段的必修會先保留名額給本系同學，目前保留人數一律是 0。
+- 同一份課表裡每門課各自判定，某門額滿不影響其他門。部分成功是正常結果。
+- 同一個人重送同一門課不會多佔座位，只會拿到 `already_enrolled` 或 `already_registered`。所以送出失敗時可以放心重送。
+
+### 型別
+
+```ts
+type EnrollPhase = 'closed' | 'phase1' | 'phase2';
+type Strategy = 'fcfs' | 'lottery';   // 先搶先贏 / 抽籤
+
+type CourseOutcome =
+  | 'enrolled'            // 搶到
+  | 'full'                // 額滿
+  | 'lottery_registered'  // 已登記抽籤
+  | 'already_enrolled'    // 之前就搶到了 (重送)
+  | 'already_registered'  // 之前就登記過抽籤 (重送)
+  | 'not_open'            // 目前不是選課時間
+  | 'not_found';          // 課表裡的課號在課程資料裡找不到
+
+interface CourseResult {
+  courseId: string;
+  name: string;                 // not_found 時是 ""
+  strategy: Strategy | null;    // closed 或 not_found 時是 null
+  outcome: CourseOutcome;
+}
+```
+
+### GET /api/enroll/status
+
+需要登入。查詢已存課表裡每門課的選課狀態，給選課畫面顯示名額和結果。
+
+Query：`semester` (必填)。
+
+Response `200`：
+
+```json
+{
+  "phase": "phase1",
+  "courses": [
+    { "courseId": "1005", "strategy": "fcfs", "capacity": 27, "taken": 1, "outcome": "enrolled" },
+    { "courseId": "0001", "strategy": "lottery", "capacity": 50, "taken": 1, "outcome": "lottery_registered" },
+    { "courseId": "1477", "strategy": "fcfs", "capacity": 0, "taken": 0, "outcome": "full" },
+    { "courseId": "X999", "strategy": null, "capacity": 0, "taken": 0, "outcome": "not_found" }
+  ]
+}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `courses` | 順序與已存課表的 `scheduledCourseIds` 相同。課表是空的時候是 `[]` |
+| `strategy` | 依目前階段和課程分類決定，`closed` 時是 `null` |
+| `capacity` | 課程的 `限修人數` |
+| `taken` | 先搶的課是已佔座位數，抽籤的課是登記人數 |
+| `outcome` | 我在這門課的結果 (`enrolled`、`lottery_registered` 等)。還沒送出過是 `null`。課號找不到時是 `not_found`，此時 `capacity`、`taken` 都是 0 |
+
+錯誤：`400 不支援的學期`、`401`、`503 請重新送出`。
+
+### POST /api/enroll
+
+需要登入。把已存課表裡所有課一次送去選，等全部判定完才回應。因為要排隊等前面的請求，回應時間通常比其他路由多 100 毫秒左右。
+
+Request：`{ "semester": "115-1" }`
+
+Response `200`：
+
+```json
+{
+  "phase": "phase1",
+  "submittedAt": 1794678977571,
+  "results": [
+    { "courseId": "1005", "name": "資料結構", "strategy": "fcfs", "outcome": "enrolled" },
+    { "courseId": "0001", "name": "大學入門", "strategy": "lottery", "outcome": "lottery_registered" },
+    { "courseId": "1477", "name": "歐洲文化與觀光移地教學", "strategy": "fcfs", "outcome": "full" },
+    { "courseId": "X999", "name": "", "strategy": null, "outcome": "not_found" }
+  ]
+}
+```
+
+- `results` 的順序與已存課表的 `scheduledCourseIds` 相同，每門課一筆。上例的 `1477` 限修人數是 0，所以一定 `full`；`X999` 是課表裡存了但課程資料沒有的課號。
+- 同一份課表再送一次，搶到的課變成 `already_enrolled`，抽籤的課變成 `already_registered`，座位數不變。
+- `submittedAt` 是伺服器收到請求的時間 (Unix 毫秒)，排隊就是依這個時間。
+- 階段是 `closed` 時一樣回 `200`，`phase` 是 `"closed"`，每門課的 `outcome` 都是 `not_open`。
+
+錯誤：`400 不支援的學期`、`400 課表是空的，請先排課並儲存`、`401`、`503 請重新送出`。
+
+收到 `503` 代表請求在排隊時遺失 (例如伺服器重啟)，結果沒有判定。已經搶到的課不受影響，直接重送即可。
+
+### PUT /api/admin/enroll/phase
+
+切換某學期的選課階段，給管理員用，前端沒有呼叫點。
+
+需要 `Authorization: Bearer <ADMIN_TOKEN>`。`ADMIN_TOKEN` 正式環境用 `npx wrangler secret put ADMIN_TOKEN` 設定，本機寫在 `BACKEND/.dev.vars` (範例見 `BACKEND/.dev.vars.example`)。這個路由不看登入狀態，只看權杖。
+
+Request：`{ "semester": "115-1", "phase": "phase1" }`
+
+Response `200`：`{ "semester": "115-1", "phase": "phase1" }`
+
+錯誤：`400 不支援的學期`、`400 phase 必須是 closed、phase1、phase2`、`401 管理權杖錯誤`、`404 找不到路由` (伺服器沒有設定 `ADMIN_TOKEN`，管理路由視同不存在)。
+
+```bash
+curl -X PUT https://shi-chill.kr0912.workers.dev/api/admin/enroll/phase   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json"   -d '{"semester":"115-1","phase":"phase1"}'
+```
+
 ## 前端對應
 
 前端已經全部改走後端，瀏覽器內的 sql.js 已移除。每個路由在前端只有一個呼叫點：
@@ -355,6 +474,7 @@ Response `409` (版本衝突)：
 | `api/courses.ts` 的 `getCoursesByIds(semester, ids)` | `GET /api/courses/by-ids` |
 | `api/schedule.ts` 的 `getSchedule(semester)` | `GET /api/schedule` |
 | `api/schedule.ts` 的 `putSchedule(input, baseVersion)` | `PUT /api/schedule`，`409` 時回傳 `{ ok: false, current }` 而不是丟錯 |
+| `api/enroll.ts` 的 `getEnrollStatus`、`submitEnroll` | `GET /api/enroll/status`、`POST /api/enroll` |
 
 後端回應在 `api/parse.ts` 解析成前端型別，欄位缺漏或型別不符時用預設值，不會讓畫面壞掉。改動任何路由的回應形狀時，這裡要一起改。
 

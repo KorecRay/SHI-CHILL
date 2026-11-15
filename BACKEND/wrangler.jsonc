@@ -45,6 +45,10 @@
             {
                 "name": "USER_DO",
                 "class_name": "UserDO"
+            },
+            {
+                "name": "ENROLLMENT_DO",
+                "class_name": "EnrollmentDO"
             }
         ]
     },
@@ -53,6 +57,12 @@
             "tag": "v1",
             "new_sqlite_classes": [
                 "UserDO"
+            ]
+        },
+        {
+            "tag": "v2",
+            "new_sqlite_classes": [
+                "EnrollmentDO"
             ]
         }
     ]
