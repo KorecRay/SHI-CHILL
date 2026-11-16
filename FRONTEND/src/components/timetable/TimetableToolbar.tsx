@@ -13,9 +13,29 @@ export function TimetableToolbar() {
     const setColorMode = useScheduleStore((s) => s.setColorMode);
     const editMode = useUiStore((s) => s.editMode);
     const setEditMode = useUiStore((s) => s.setEditMode);
+    const centerView = useUiStore((s) => s.centerView);
+    const setCenterView = useUiStore((s) => s.setCenterView);
+
+    const viewSwitch = (
+        <SegmentedControl
+            className="w-28 shrink-0"
+            ariaLabel="排課或選課"
+            options={[
+                { key: 'plan', label: '排課' },
+                { key: 'enroll', label: '選課' },
+            ]}
+            value={centerView}
+            onChange={(k) => setCenterView(k === 'enroll' ? 'enroll' : 'plan')}
+        />
+    );
+
+    if (centerView === 'enroll') {
+        return <div className="flex flex-wrap items-center gap-2 px-3 py-2">{viewSwitch}</div>;
+    }
 
     return (
         <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+            {viewSwitch}
             <IconButton
                 onClick={() => setShowTime(!showTime)}
                 title={showTime ? '隱藏節次時間' : '顯示節次時間'}
