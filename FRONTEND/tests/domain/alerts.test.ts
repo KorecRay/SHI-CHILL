@@ -139,6 +139,31 @@ describe('collectAlerts: ordering', () => {
     });
 });
 
+describe('collectAlerts: commute', () => {
+    const at = (id: string, day: Day, period: Period, location: string) =>
+        course(id, [], { timeSlots: [{ day, period, location }] });
+
+    it('warns when a move cannot be walked in the break, and marks cross-campus ones', () => {
+        const courses = [at('a', 2, '3', '和平 誠101'), at('b', 2, '4', '公館 S101')];
+        expect(find(ctx({ courses }), 'commute-late-2-3')).toEqual({
+            id: 'commute-late-2-3',
+            level: 'warning',
+            title: '跑班可能來不及',
+            detail: '週二 3→4 誠101 → S101（需搭車）',
+        });
+    });
+
+    it('warns without the bus note for a late walk on one campus', () => {
+        const courses = [at('a', 2, 'B', '和平 誠101'), at('b', 2, 'C', '和平 工101')];
+        expect(find(ctx({ courses }), 'commute-late-2-12')?.detail).toBe('週二 B→C 誠101 → 工101');
+    });
+
+    it('stays quiet when there is time to walk', () => {
+        const courses = [at('a', 2, '3', '和平 誠101'), at('b', 2, '4', '和平 正101'), at('c', 2, '6', '公館 S101')];
+        expect(ids(ctx({ courses })).filter((i) => i.startsWith('commute-late'))).toEqual([]);
+    });
+});
+
 describe('collectAlerts: category load', () => {
     const elective = (id: string, credits = 3, dept = '資訊工程學系') => course(id, [], { type: '選修', credits, dept, name: id });
 

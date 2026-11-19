@@ -31,6 +31,16 @@ export function periodIndex(p: Period): number {
   return PERIODS.findIndex((x) => x.id === p);
 }
 
+const toMinutes = (hhmm: string) => {
+  const [h = '0', m = '0'] = hhmm.split(':');
+  return Number.parseInt(h, 10) * 60 + Number.parseInt(m, 10);
+};
+
+/** Minutes from the end of period `fromIdx` to the start of period `toIdx` (indices into PERIODS). */
+export function gapMinutes(fromIdx: number, toIdx: number): number {
+  return toMinutes(PERIODS[toIdx]!.start) - toMinutes(PERIODS[fromIdx]!.end);
+}
+
 export function dayLabel(d: Day): string {
   return DAYS.find((x) => x.id === d)?.label ?? String(d);
 }
