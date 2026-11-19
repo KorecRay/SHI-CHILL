@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCourse } from './parse';
+import { parseCourse } from '../../src/api/parse';
 
 const base = { id: 'c1', code: 'X', name: 'N', dept: 'D', teacher: 'T', credits: 3, type: '必', timeSlots: [] };
 const rating = { difficulty: 3, homework: 3.1, examProject: 3.5, gain: 4.2 };

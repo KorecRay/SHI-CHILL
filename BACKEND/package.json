@@ -13,7 +13,7 @@
         "ratings:gen": "tsx scripts/ratings/generate-ratings.ts",
         "ratings:verify": "tsx scripts/ratings/verify-ratings.ts",
         "smoke": "tsx scripts/smoke.ts",
-        "test": "tsx --test src/enrollment/allocate.test.ts",
+        "test": "tsx --test tests/**/*.test.ts",
         "enroll-load": "tsx scripts/enroll-load.ts"
     },
     "dependencies": {

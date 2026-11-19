@@ -1,8 +1,8 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { allocate, type CourseLedger, type Pending, type Pool, takeReady, WINDOW_MS, type Write } from './allocate.ts';
-import type { Category, CourseOutcome, CourseRow, EnrollPhase, Submission } from './rules.ts';
+import { allocate, type CourseLedger, type Pending, type Pool, takeReady, WINDOW_MS, type Write } from '../../src/enrollment/allocate.ts';
+import type { Category, CourseOutcome, CourseRow, EnrollPhase, Submission } from '../../src/enrollment/rules.ts';
 
 /** In-memory stand-in for the DO tables: builds ledgers the way the DO reads them and applies writes the way it stores them. */
 class Book {

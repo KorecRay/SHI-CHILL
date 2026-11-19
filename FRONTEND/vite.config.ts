@@ -13,6 +13,6 @@ export default defineConfig(({ mode }) => {
             port: 5173,
             proxy: env.VITE_API_PROXY ? { '/api': env.VITE_API_PROXY } : undefined,
         },
-        test: { include: ['src/**/*.test.ts'] },
+        test: { include: ['tests/**/*.test.ts'] },
     };
 });

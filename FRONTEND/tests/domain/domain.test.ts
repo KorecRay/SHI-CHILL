@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkConflict, findConflicts } from './conflict';
-import { CREDIT_MAX, CREDIT_MIN, classify, computeCredits, creditLoad } from './credits';
-import { toGridBlocks } from './blocks';
-import { HISTORY_LIMIT, emptyHistory, pushHistory, redoHistory, undoHistory } from './history';
-import { slotBlocks } from './format';
-import { parsePeriodList } from './periods';
-import { parseTimeLocation } from './timeLocation';
-import type { Course, Period, Day } from './types';
+import { checkConflict, findConflicts } from '../../src/domain/conflict';
+import { CREDIT_MAX, CREDIT_MIN, classify, computeCredits, creditLoad } from '../../src/domain/credits';
+import { toGridBlocks } from '../../src/domain/blocks';
+import { HISTORY_LIMIT, emptyHistory, pushHistory, redoHistory, undoHistory } from '../../src/domain/history';
+import { slotBlocks } from '../../src/domain/format';
+import { parsePeriodList } from '../../src/domain/periods';
+import { parseTimeLocation } from '../../src/domain/timeLocation';
+import type { Course, Period, Day } from '../../src/domain/types';
 
 function course(id: string, slots: [Day, Period][], extra: Partial<Course> = {}): Course {
   return {

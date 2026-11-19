@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnrollResponse, parseEnrollStatus } from './enroll';
+import { parseEnrollResponse, parseEnrollStatus } from '../../src/api/enroll';
 
 describe('parseEnrollStatus', () => {
     it('parses a well-formed status', () => {

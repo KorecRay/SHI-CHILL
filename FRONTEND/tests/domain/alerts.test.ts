@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CATEGORY_LOAD_RULES, collectAlerts, type AlertContext } from './alerts';
-import { CREDIT_MAX, CREDIT_MIN } from './credits';
-import type { Course, Day, Period } from './types';
+import { CATEGORY_LOAD_RULES, collectAlerts, type AlertContext } from '../../src/domain/alerts';
+import { CREDIT_MAX, CREDIT_MIN } from '../../src/domain/credits';
+import type { Course, Day, Period } from '../../src/domain/types';
 
 function course(id: string, slots: [Day, Period][], extra: Partial<Course> = {}): Course {
     return {

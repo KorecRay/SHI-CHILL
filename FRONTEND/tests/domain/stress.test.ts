@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CHILL_BELOW_CREDITS, CREDIT_STRESS_CURVE, RATING_NUDGE, STRESS_TIERS, computeStress, creditStress, stressTier } from './stress';
-import type { Course, CourseRating } from './types';
+import { CHILL_BELOW_CREDITS, CREDIT_STRESS_CURVE, RATING_NUDGE, STRESS_TIERS, computeStress, creditStress, stressTier } from '../../src/domain/stress';
+import type { Course, CourseRating } from '../../src/domain/types';
 
 function course(id: string, credits: number, rating: CourseRating | null): Course {
   return { id, code: id, name: id, dept: 'D', teacher: 'T', credits, type: '選修', timeSlots: [], rating };
