@@ -12,7 +12,7 @@ export const parseCategory = (v: unknown): Category | null => CATEGORIES.find((c
 
 /** Phase 2 only needs this table changed, not the allocation flow. */
 export const STRATEGY: Record<OpenPhase, Record<Category, Strategy>> = {
-    phase1: { 必修: 'fcfs', 選修: 'fcfs', 通識: 'lottery', 體育: 'lottery', 共同: 'lottery' },
+    phase1: { 必修: 'fcfs', 選修: 'fcfs', 通識: 'lottery', 體育: 'lottery', 共同: 'fcfs' },
     phase2: { 必修: 'fcfs', 選修: 'fcfs', 通識: 'fcfs', 體育: 'fcfs', 共同: 'fcfs' },
 };
 

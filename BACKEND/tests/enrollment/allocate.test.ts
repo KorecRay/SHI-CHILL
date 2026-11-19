@@ -124,6 +124,13 @@ describe('allocate', () => {
         assert.deepEqual(fresh.submit('phase1', sub('own', 3, [cs], '資工系（學）')), ['enrolled'], 'it stays for the own dept');
     });
 
+    it('phase 1 is first come for 必修, 選修 and 共同; 通識 and 體育 go to the lottery', () => {
+        const book = new Book();
+        const byCategory = (['必修', '選修', '共同', '通識', '體育'] as const).map((c) => course(`P-${c}`, c, 1));
+        assert.deepEqual(book.submit('phase1', sub('first', 1, byCategory)), ['enrolled', 'enrolled', 'enrolled', 'lottery_registered', 'lottery_registered']);
+        assert.deepEqual(book.submit('phase1', sub('second', 2, [byCategory[2]!])), ['full'], '共同 seats run out like any first-come course');
+    });
+
     it('lottery has no limit, and resubmitting gives already_registered', () => {
         const book = new Book();
         const ge = course('G1', '通識', 1);

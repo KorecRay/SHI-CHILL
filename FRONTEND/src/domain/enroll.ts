@@ -53,7 +53,7 @@ export const PHASE_VIEW: Record<EnrollPhase, { label: string; rule: string; bann
   },
   phase1: {
     label: '第一階段選課中',
-    rule: '必修、選修先搶先贏；通識、體育、共同登記抽籤。送出時會一次送出已存課表上的所有課。',
+    rule: '必修、選修、共同先搶先贏；通識、體育登記抽籤。送出時會一次送出已存課表上的所有課。',
     banner: 'border-blue-500/25 bg-blue-500/[0.08] text-blue-800 dark:text-blue-200',
     dot: 'bg-blue-500',
   },

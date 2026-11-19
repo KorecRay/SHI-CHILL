@@ -351,7 +351,7 @@ Response `409` (版本衝突)：
 
 選課分三個階段，由管理員用 [`PUT /api/admin/enroll/phase`](#put-apiadminenrollphase) 切換：
 
-| 階段 | 必修、選修 | 通識、體育、共同 |
+| 階段 | 必修、選修、共同 | 通識、體育 |
 |---|---|---|
 | `closed` | 不開放，每門課都回 `not_open` | 同左 |
 | `phase1` (第一階段) | 先搶先贏 (`fcfs`) | 抽籤登記 (`lottery`)，不限人數，目前只登記不開獎 |
