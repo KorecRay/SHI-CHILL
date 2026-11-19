@@ -7,6 +7,8 @@
         "dev": "vite",
         "dev:mock": "vite --mode mock",
         "dev:api": "vite --mode api",
+        "build:gis": "node scripts/build-gis.mjs",
+        "prebuild": "node scripts/build-gis.mjs",
         "build": "tsc -b && vite build",
         "preview": "vite preview",
         "test": "vitest run"

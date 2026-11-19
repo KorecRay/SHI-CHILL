@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseTimeLocation } from '../../FRONTEND/src/domain/timeLocation.ts';
+import { resolveLocation } from '../../FRONTEND/src/domain/campusGis.ts';
 import { courseTables, parseSemester } from '../src/semesters.ts';
 import { RATING_AXES, ratingsTableDdl } from './ratings/ratings.ts';
 
@@ -45,8 +46,35 @@ function inserts(table: string, cols: readonly string[], values: unknown[][]): s
 }
 
 const t = courseTables(semester);
+const slotCols = [
+  'serial_no',
+  'day',
+  'period',
+  'location',
+  'campus',
+  'building_id',
+  'building_name',
+  'floor',
+  'lat',
+  'lng',
+] as const;
+
 const slotRows = rows.flatMap((r) =>
-  parseTimeLocation(String(r.time_location ?? '')).map((s) => [r.serial_no, s.day, s.period, s.location]),
+  parseTimeLocation(String(r.time_location ?? '')).map((s) => {
+    const gis = resolveLocation(s.location);
+    return [
+      r.serial_no,
+      s.day,
+      s.period,
+      s.location,
+      gis.campus,
+      gis.buildingId,
+      gis.buildingName,
+      gis.floor,
+      gis.coordinates?.lat ?? null,
+      gis.coordinates?.lng ?? null,
+    ];
+  }),
 );
 
 const sql = [
@@ -62,9 +90,22 @@ const sql = [
   authorize_count INTEGER, restrictions TEXT, remarks TEXT
 );`,
   `CREATE INDEX idx_${t.courses}_department ON ${t.courses}(department, course_code, serial_no);`,
-  `CREATE TABLE ${t.slots} (serial_no TEXT NOT NULL, day INTEGER NOT NULL, period TEXT NOT NULL, location TEXT NOT NULL);`,
+  `CREATE TABLE ${t.slots} (
+  serial_no TEXT NOT NULL,
+  day INTEGER NOT NULL,
+  period TEXT NOT NULL,
+  location TEXT NOT NULL,
+  campus TEXT,
+  building_id TEXT,
+  building_name TEXT,
+  floor INTEGER,
+  lat REAL,
+  lng REAL
+);`,
   `CREATE INDEX idx_${t.slots}_serial ON ${t.slots}(serial_no);`,
   `CREATE INDEX idx_${t.slots}_time ON ${t.slots}(day, period);`,
+  `CREATE INDEX idx_${t.slots}_building ON ${t.slots}(building_id);`,
+  `CREATE INDEX idx_${t.slots}_building_name ON ${t.slots}(building_name);`,
   ratingsTableDdl(t.ratings, t.courses),
   `CREATE VIEW ${t.view} AS
 SELECT c.*,
@@ -76,11 +117,16 @@ SELECT c.*,
     WHEN c.course_type = '必' THEN '必修'
     ELSE '選修'
   END AS category,
-  r.difficulty, r.homework, r.exam_project, r.gain
+  r.difficulty, r.homework, r.exam_project, r.gain,
+  (
+    SELECT GROUP_CONCAT(DISTINCT s.building_name)
+    FROM ${t.slots} s
+    WHERE s.serial_no = c.serial_no AND s.building_name IS NOT NULL
+  ) AS building_names
 FROM ${t.courses} c
 LEFT JOIN ${t.ratings} r ON r.serial_no = c.serial_no;`,
   ...inserts(t.courses, COLUMNS, rows.map((r) => COLUMNS.map((c) => r[c]))),
-  ...inserts(t.slots, ['serial_no', 'day', 'period', 'location'], slotRows),
+  ...inserts(t.slots, slotCols, slotRows),
   ...inserts(t.ratings, RATING_COLUMNS, ratingRows.map((r) => RATING_COLUMNS.map((c) => r[c]))),
 ].join('\n\n');
 

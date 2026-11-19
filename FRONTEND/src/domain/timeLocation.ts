@@ -1,3 +1,4 @@
+import { resolveLocation } from './campusGis';
 import { PERIOD_IDS, type Day, type Period, type TimeSlot } from './types';
 
 const DAY_BY_CHAR: Record<string, Day> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 };
@@ -17,7 +18,18 @@ export function parseTimeLocation(text: string): TimeSlot[] {
         const to = m[3] === undefined ? from : PERIOD_IDS.indexOf(m[3] as Period);
         if (day === undefined || from < 0 || to < from) continue;
         const location = m[4]!.trim();
-        for (let i = from; i <= to; i++) slots.push({ day, period: PERIOD_IDS[i]!, location });
+        const gis = resolveLocation(location);
+        for (let i = from; i <= to; i++) {
+            slots.push({
+                day,
+                period: PERIOD_IDS[i]!,
+                location,
+                buildingName: gis.buildingName ?? undefined,
+                floor: gis.floor ?? undefined,
+                floorText: gis.floorText ?? undefined,
+                campus: gis.campus,
+            });
+        }
     }
     return slots;
 }

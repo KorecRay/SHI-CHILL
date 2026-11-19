@@ -59,7 +59,10 @@ export function Schedule({ course }: { course: Course }) {
             </div>
             <div className={`mt-0.5 flex items-center gap-1 text-xs ${muted}`}>
               <MapPinIcon className="shrink-0 text-[13px]" />
-              <span className="truncate">{b.location || '地點未定'}</span>
+              <span className="truncate">
+                {b.location || '地點未定'}
+                {b.buildingName ? ` · ${b.buildingName} ${b.floorText ?? ''}`.trimEnd() : ''}
+              </span>
             </div>
           </div>
         </li>

@@ -57,6 +57,7 @@ function toCourse(r: Row) {
         teacher: text(r.teacher),
         credits: Number(r.credit) || 0,
         type: text(r.category),
+        buildingNames: text(r.building_names),
         timeSlots: parseTimeLocation(text(r.time_location)),
         raw,
         rating: toRating(r),
@@ -88,7 +89,7 @@ export const courseRoutes = new Hono<AppEnv>()
         ];
         const filter = `
       (?1 IS NULL OR course_name LIKE ?1 OR teacher LIKE ?1 OR course_code LIKE ?1
-        OR serial_no LIKE ?1 OR course_name_en LIKE ?1)
+        OR serial_no LIKE ?1 OR course_name_en LIKE ?1 OR time_location LIKE ?1 OR building_names LIKE ?1)
       AND (?2 IS NULL OR department = ?2)
       AND (?3 IS NULL OR category = ?3)
       AND ((?4 IS NULL AND ?5 IS NULL) OR EXISTS (

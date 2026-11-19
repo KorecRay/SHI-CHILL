@@ -1,0 +1,1039 @@
+[
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_GATE",
+    "buildingName": "校門",
+    "buildingCode": "GATE",
+    "prefixes": [],
+    "aliases": [],
+    "relX": 0,
+    "relY": 0,
+    "lat": 25.02650611481059,
+    "lng": 121.52757145315555,
+    "spaceConfig": "校門出入口（原點 0.0, 0.0）"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_GATE_SD",
+    "buildingName": "師大路側門",
+    "buildingCode": "GATE",
+    "prefixes": [],
+    "aliases": [],
+    "relX": 72.9,
+    "relY": -112.1,
+    "lat": 25.025497405111906,
+    "lng": 121.52829405639031,
+    "spaceConfig": "側門出入口"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_GATE_SWIM",
+    "buildingName": "游泳館旁側門",
+    "buildingCode": "GATE",
+    "prefixes": [],
+    "aliases": [],
+    "relX": -102.4,
+    "relY": -170.1,
+    "lat": 25.024975300490304,
+    "lng": 121.52655738514159,
+    "spaceConfig": "側門出入口"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_GATE_COURT",
+    "buildingName": "籃球場旁側門",
+    "buildingCode": "GATE",
+    "prefixes": [],
+    "aliases": [],
+    "relX": -260.2,
+    "relY": -47.9,
+    "lat": 25.0260753510599,
+    "lng": 121.52499351378307,
+    "spaceConfig": "側門出入口"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_ADMIN",
+    "buildingName": "行政大樓",
+    "buildingCode": "行",
+    "prefixes": [
+      "行"
+    ],
+    "aliases": [],
+    "relX": -9.4,
+    "relY": -57.9,
+    "lat": 25.025984680118434,
+    "lng": 121.52747822553278,
+    "spaceConfig": "1F: 第二會議室、校友中心、接待室(二)、接待室(一)、公共事務中心、課外組、生輔組、學務處、教務處服務窗口註冊組; 2F: 校長室、秘書組、主任秘書室、副校長室、第一會議室、教務處、跨領域學習規劃、研究生教務組、通識中心; 3F: 師培學院、永續發展中心、法務辦公室、秘二組、秘三組、教務處課務組、試務中心、企劃組、網路大學"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_COMMON",
+    "buildingName": "普通大樓",
+    "buildingCode": "普",
+    "prefixes": [
+      "普"
+    ],
+    "aliases": [],
+    "relX": -11.9,
+    "relY": -94.8,
+    "lat": 25.025652691920822,
+    "lng": 121.52745321817858,
+    "spaceConfig": "1F: 專責導師室、出納組、國際事務處、開發組學術合作組、國際學生事務組、國際交誼廳; 2F: 人事室、研究發展處; 3F: 主計室、心測中心、人事室第5組、高等教育深耕辦公室"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_LEZHI",
+    "buildingName": "樂智樓",
+    "buildingCode": "樂智",
+    "prefixes": [
+      "樂智"
+    ],
+    "aliases": [],
+    "relX": 72.1,
+    "relY": -44.4,
+    "lat": 25.026106865155242,
+    "lng": 121.52828549284337,
+    "spaceConfig": "1F: 郵局、商店、餐飲部、哺乳室、校園安全監控室、祈禱室; 2F: 第三會議室、採購組、總務處、事務組、全球研究全英語學士學位學程; 3F: 藝術學院、資產組、營繕組、營繕組檔案室"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_HEALTH",
+    "buildingName": "健康中心",
+    "buildingCode": "健康",
+    "prefixes": [
+      "健康中心"
+    ],
+    "aliases": [],
+    "relX": 67.1,
+    "relY": -93.5,
+    "lat": 25.025664778984886,
+    "lng": 121.52823588016649,
+    "spaceConfig": "1F: 健康中心; 4F: 健康中心"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_WENHUI",
+    "buildingName": "文薈廳",
+    "buildingCode": "文薈",
+    "prefixes": [
+      "文薈廳"
+    ],
+    "aliases": [],
+    "relX": 49.8,
+    "relY": -93.3,
+    "lat": 25.025666224108683,
+    "lng": 121.52806523110185,
+    "spaceConfig": "學生交流與活動空間"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_LEQUN",
+    "buildingName": "樂群樓",
+    "buildingCode": "樂群",
+    "prefixes": [
+      "樂群"
+    ],
+    "aliases": [],
+    "relX": 62.8,
+    "relY": -121.5,
+    "lat": 25.02541245903332,
+    "lng": 121.52819391559281,
+    "spaceConfig": "校園生活與學生設施"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_MUSIC_COL",
+    "buildingName": "音樂學院",
+    "buildingCode": "民音",
+    "prefixes": [
+      "民音"
+    ],
+    "aliases": [
+      "音樂學院",
+      "民音所"
+    ],
+    "relX": 107.6,
+    "relY": -170.1,
+    "lat": 25.02497518631941,
+    "lng": 121.52863751509125,
+    "spaceConfig": "1F: 音樂學院、管理學院EMBA; 2F: 民族音樂研究所"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_MGMT",
+    "buildingName": "管理學院",
+    "buildingCode": "管",
+    "prefixes": [
+      "管"
+    ],
+    "aliases": [
+      "管理學院",
+      "管院"
+    ],
+    "relX": 116.2,
+    "relY": -154.3,
+    "lat": 25.025117584204335,
+    "lng": 121.52872243505571,
+    "spaceConfig": "企業管理學系、管理研究所、全球經營與策略研究所、國際企業管理雙碩士學位學程"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_ART",
+    "buildingName": "美術系館",
+    "buildingCode": "美",
+    "prefixes": [
+      "美"
+    ],
+    "aliases": [
+      "美B"
+    ],
+    "relX": 132.2,
+    "relY": -25.1,
+    "lat": 25.026280048775632,
+    "lng": 121.5288805606753,
+    "spaceConfig": "1F: 美術學系"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_MUSIC_DEPT",
+    "buildingName": "音樂系館",
+    "buildingCode": "音",
+    "prefixes": [
+      "音"
+    ],
+    "aliases": [
+      "音樂系",
+      "樂研"
+    ],
+    "relX": -104.5,
+    "relY": -1.3,
+    "lat": 25.026494237466906,
+    "lng": 121.52653608916096,
+    "spaceConfig": "音樂學系專業館舍"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_GYM",
+    "buildingName": "體育館",
+    "buildingCode": "體",
+    "prefixes": [
+      "體",
+      "體0"
+    ],
+    "aliases": [
+      "體育館一",
+      "體育館二",
+      "金牌講堂",
+      "武術房一",
+      "桌球室",
+      "體操房",
+      "重量訓練室一",
+      "大韻律教室",
+      "小韻律教室",
+      "行健閣"
+    ],
+    "relX": -97.5,
+    "relY": -63.7,
+    "lat": 25.02593257902679,
+    "lng": 121.52660573565797,
+    "spaceConfig": "2F: 體育室; 3F: 體育學系、體育研究與發展中心、運動休閒學院"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_SWIM",
+    "buildingName": "游泳館",
+    "buildingCode": "泳",
+    "prefixes": [
+      "游泳"
+    ],
+    "aliases": [
+      "游泳館1F大泳池"
+    ],
+    "relX": -134.3,
+    "relY": -140.9,
+    "lat": 25.02523839087617,
+    "lng": 121.52624125232718,
+    "spaceConfig": "室內游泳館"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_AUDITORIUM",
+    "buildingName": "禮堂",
+    "buildingCode": "禮堂",
+    "prefixes": [
+      "禮堂"
+    ],
+    "aliases": [],
+    "relX": -80.5,
+    "relY": -23.6,
+    "lat": 25.026294117338573,
+    "lng": 121.52677421895064,
+    "spaceConfig": "大禮堂"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_FIELD",
+    "buildingName": "運動場",
+    "buildingCode": "操場",
+    "prefixes": [
+      "操場一"
+    ],
+    "aliases": [
+      "運動場"
+    ],
+    "relX": -195.2,
+    "relY": -73,
+    "lat": 25.02584960442861,
+    "lng": 121.52563822087036,
+    "spaceConfig": "室外田徑運動場"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_VB_COURT",
+    "buildingName": "排球場",
+    "buildingCode": "排球",
+    "prefixes": [
+      "排球場"
+    ],
+    "aliases": [],
+    "relX": -214.7,
+    "relY": -163.6,
+    "lat": 25.0250340764598,
+    "lng": 121.52544496462096,
+    "spaceConfig": "室外排球場"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_TENNIS_COURT",
+    "buildingName": "網球場",
+    "buildingCode": "網球",
+    "prefixes": [
+      "網球場一"
+    ],
+    "aliases": [],
+    "relX": -267.9,
+    "relY": -128.8,
+    "lat": 25.0253467795387,
+    "lng": 121.52491765109862,
+    "spaceConfig": "室外網球場"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_BB_COURT",
+    "buildingName": "籃球場",
+    "buildingCode": "籃球",
+    "prefixes": [
+      "室外籃球場一",
+      "籃球場"
+    ],
+    "aliases": [],
+    "relX": -255,
+    "relY": -12.1,
+    "lat": 25.02639743176238,
+    "lng": 121.52504600451336,
+    "spaceConfig": "室外籃球場"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_CHENG",
+    "buildingName": "誠大樓",
+    "buildingCode": "誠",
+    "prefixes": [
+      "誠"
+    ],
+    "aliases": [
+      "研討一",
+      "研討二",
+      "研討三",
+      "研討四",
+      "研討五",
+      "研討六",
+      "研討七",
+      "研討八"
+    ],
+    "relX": 44,
+    "relY": -172.7,
+    "lat": 25.024951934886598,
+    "lng": 121.52800731498967,
+    "spaceConfig": "1F: 誠101~誠109; 2F: 誠201~誠208; 3F: 誠301~誠307; 4F: 誠401、誠402、全球研究全英語、公民教育與活動領導學系; 5F: 健康促進與衛生教育學系; 6F: 健康促進與衛生教育學系; 7F: 英語學系; 8F: 英語學系; 9F: 公民教育與活動領導學系、東亞學系; 10F: 公民教育與活動領導學系"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_ZHENG",
+    "buildingName": "正大樓",
+    "buildingCode": "正",
+    "prefixes": [
+      "正"
+    ],
+    "aliases": [],
+    "relX": 47.8,
+    "relY": -156.5,
+    "lat": 25.02509770762471,
+    "lng": 121.52804507141623,
+    "spaceConfig": "1F: 正101~正106; 2F: 正201~正206; 3F: 正301~正306; 4F: 正401~正407; 5F: 正402-B、圖書資訊學研究所、國際與社會科學學院"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_QIN",
+    "buildingName": "勤大樓",
+    "buildingCode": "勤",
+    "prefixes": [
+      "勤"
+    ],
+    "aliases": [],
+    "relX": -80,
+    "relY": -163.8,
+    "lat": 25.02503225866166,
+    "lng": 121.52677941033458,
+    "spaceConfig": "1F~2F: 幼兒與家庭科學學系; 3F: 勤301、勤302、臺灣史研究所、全球華文寫作中心、文學院; 4F~5F: 歷史學系; 6F: 國文學系、歷史學系; 7F~8F: 國文學系; 9F~10F: 地理學系"
+  },
+  {
+    "campus": "和平校區(一)",
+    "buildingId": "HP1_PU",
+    "buildingName": "樸大樓",
+    "buildingCode": "樸",
+    "prefixes": [
+      "樸"
+    ],
+    "aliases": [],
+    "relX": -73.5,
+    "relY": -141.3,
+    "lat": 25.02523455534373,
+    "lng": 121.52684343210136,
+    "spaceConfig": "1F: 樸105、樸106、英語診斷室、英語聊天室、教學發展中心; 2F: 樸201~樸206; 3F: 樸301~樸307、教師休息室; 4F: 樸401~樸407; 5F: 社會工作學研究所、國際與社會科學學院級中心、家庭研究發展中心、國文系研究室、文保中心"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_GATE",
+    "buildingName": "校門",
+    "buildingCode": "GATE",
+    "prefixes": [],
+    "aliases": [],
+    "relX": 0,
+    "relY": 0,
+    "lat": 25.02678670413245,
+    "lng": 121.52880496278884,
+    "spaceConfig": "校門出入口（原點 0.0, 0.0）"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_SYNTH",
+    "buildingName": "綜合大樓",
+    "buildingCode": "綜",
+    "prefixes": [
+      "綜"
+    ],
+    "aliases": [
+      "知音劇場",
+      "表藝中心",
+      "圖傳系",
+      "視聽教室",
+      "新媒體專業教室",
+      "影視錄影棚",
+      "設計系",
+      "東亞系第三教室",
+      "B810"
+    ],
+    "relX": 48.7,
+    "relY": 12.4,
+    "lat": 25.026898721019045,
+    "lng": 121.52928710653059,
+    "spaceConfig": "1F: 綜合大樓商場; 2F: 202演講廳、210展覽廳; 3F: 學生社團活動室; 4F: 學生社團辦公室; 5F: 509國際會議廳、學生輔導中心、心理與教育測驗研發中心; 6F: 運動休閒與餐旅管理研究所、學生社團活動室; 7F: 東亞學系、華語文教學系、大眾傳播系、圖文傳播學系; 8F: 設計學系、國際人力資源發展研究所、華語文教學系; 9F: 設計學系、表演藝術研究所、華語文教學系、校務研究辦公室; 10F: 資訊中心、知音劇場、表演藝術研究所"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_LIB",
+    "buildingName": "圖書館",
+    "buildingCode": "圖",
+    "prefixes": [
+      "圖"
+    ],
+    "aliases": [
+      "總圖書館",
+      "總圖"
+    ],
+    "relX": -38.5,
+    "relY": 25.8,
+    "lat": 25.027019024496266,
+    "lng": 121.52842343522158,
+    "spaceConfig": "總圖書館; 2F: 校史展覽室"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_BOAI",
+    "buildingName": "博愛大樓",
+    "buildingCode": "博",
+    "prefixes": [
+      "博"
+    ],
+    "aliases": [
+      "特",
+      "國語中心",
+      "譯"
+    ],
+    "relX": -30,
+    "relY": 76.6,
+    "lat": 25.02747593360199,
+    "lng": 121.52850792479353,
+    "spaceConfig": "B2: 停車場; B1: 復健諮商研究所、特殊教育中心、特殊教育學系; 1F: 復健諮商研究所、特殊教育學系; 2F: 特殊教育學系; 3F: 特殊教育中心、特殊教育學系、復健諮商研究所; 4F: 法語教學中心、歐洲文化與觀光研究所中法文化教育基金會; 5F: 翻譯研究所、國語教學中心; 6~9F: 國語教學中心; 10F: 華語文教學系、國語教學中心、翻譯研究所"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_EXT",
+    "buildingName": "進修推廣學院大樓",
+    "buildingCode": "進",
+    "prefixes": [
+      "進"
+    ],
+    "aliases": [
+      "進修學院",
+      "師大會館"
+    ],
+    "relX": -19.2,
+    "relY": 127.1,
+    "lat": 25.02793041064157,
+    "lng": 121.52861521315742,
+    "spaceConfig": "B1: 教室001~005; 1F: 總務組、資訊組、招生組、學服組、服務台、演講堂; 2F: 院長室、副院長室、秘書室、教室201~213; 3F: 測驗與培訓業務群、教室301~315; 4F~10F: 師大會館; 11F: 教室1101~1102、韻律教室"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_EDU",
+    "buildingName": "教育學院大樓",
+    "buildingCode": "教",
+    "prefixes": [
+      "教"
+    ],
+    "aliases": [
+      "教育大樓"
+    ],
+    "relX": 65.9,
+    "relY": 105.5,
+    "lat": 25.027735982167545,
+    "lng": 121.52945742681398,
+    "spaceConfig": "1F: 教育研究與評鑑中心、學習科學學士學位學程; 2F: 國際會議廳、演講廳、第4會議室; 3F: 教育學系所、學生輔導中心、教育專業發展中心; 4F: 資訊中心; 5F~6F: 教育心理與輔導學系; 7F: 社會教育學系; 8F~9F: 教育學系所; 10F: 資訊教育研究所"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_MUSEUM",
+    "buildingName": "美術館大樓",
+    "buildingCode": "美術館",
+    "prefixes": [
+      "美術館"
+    ],
+    "aliases": [],
+    "relX": 130.9,
+    "relY": 111.7,
+    "lat": 25.027791880385386,
+    "lng": 121.53010115699739,
+    "spaceConfig": "師大美術館"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_TECH",
+    "buildingName": "科技與工程學院大樓",
+    "buildingCode": "TA",
+    "prefixes": [
+      "TA",
+      "工"
+    ],
+    "aliases": [
+      "工教",
+      "科技系TA",
+      "電機系TA",
+      "科工學院",
+      "人資發展研討室TA513",
+      "電腦實驗室TA509",
+      "多媒體與通訊實驗室",
+      "CAD/CAM",
+      "製作教室B",
+      "電機"
+    ],
+    "relX": 120.6,
+    "relY": 68.8,
+    "lat": 25.027405453054712,
+    "lng": 121.52999923305168,
+    "spaceConfig": "B2: 圖文傳播學系; B1: 工業教育學院、圖文傳播學系; 1F: 技術職業教育研究中心、工教系、圖傳系; 2F: 工業教育學系、科技應用與人力資源發展學系; 3F: 科技學院、機電工程學系、圖文傳播學系、電機工程學系、科技應用與人力資源發展學系、工業教育學系、車能學位學程; 4F: 工業教育學系、機電工程學系、電機工程學系、海外技職教育研究中心; 5F: 工業教育學系、電機工程學系、科技應用與人力資源發展學系"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_MECH",
+    "buildingName": "機械工程大樓",
+    "buildingCode": "TB",
+    "prefixes": [
+      "TB",
+      "TC",
+      "TD"
+    ],
+    "aliases": [
+      "科技系TB",
+      "科技系TC",
+      "科技系TD",
+      "機",
+      "機電",
+      "汽車",
+      "能源應用工場"
+    ],
+    "relX": 119.5,
+    "relY": 21,
+    "lat": 25.02697527780254,
+    "lng": 121.5299885042153,
+    "spaceConfig": "B1: 工業教育學系、機電工程學系、科技應用與人力資源發展學系; 1F~3F: 機電工程學系; 4F: 工業教育學系、機電工程學系、科技應用與人力資源發展學系; 5F: 科技應用與人力資源發展學系"
+  },
+  {
+    "campus": "和平校區(二)",
+    "buildingId": "HP2_INDUSTRY",
+    "buildingName": "產學館",
+    "buildingCode": "產學",
+    "prefixes": [
+      "產學"
+    ],
+    "aliases": [
+      "育成中心"
+    ],
+    "relX": 139.1,
+    "relY": -3.1,
+    "lat": 25.0267587117088,
+    "lng": 121.5301827379233,
+    "spaceConfig": "3F: 育成中心"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_GATE",
+    "buildingName": "校門",
+    "buildingCode": "GATE",
+    "prefixes": [],
+    "aliases": [],
+    "relX": 0,
+    "relY": 0,
+    "lat": 25.007820482344094,
+    "lng": 121.53709870943274,
+    "spaceConfig": "校門出入口（原點 0.0, 0.0）"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_ADMIN",
+    "buildingName": "行政大樓",
+    "buildingCode": "行",
+    "prefixes": [
+      "行"
+    ],
+    "aliases": [],
+    "relX": -49.2,
+    "relY": 29.3,
+    "lat": 25.008084438727245,
+    "lng": 121.53661132331861,
+    "spaceConfig": "1F: 郵局、超商; 2F: 理學院長室、專責導師室; 3F~4F: 永續管理與環境教育研究所; 4F: 環境安全衛生中心"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SYNTH",
+    "buildingName": "綜合館",
+    "buildingCode": "綜合",
+    "prefixes": [
+      "綜合館"
+    ],
+    "aliases": [
+      "研0"
+    ],
+    "relX": -26.5,
+    "relY": -36,
+    "lat": 25.00749662597244,
+    "lng": 121.53683582458639,
+    "spaceConfig": "B1: 演講廳、大腦科學運用研究中心; 1F: 公館總務行政辦公室、收發室、貴重儀器中心; 2F: 交誼廳、會議室; 3F: 國際會議廳"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SCIEDU",
+    "buildingName": "科教大樓",
+    "buildingCode": "科教",
+    "prefixes": [
+      "科教"
+    ],
+    "aliases": [
+      "SE"
+    ],
+    "relX": -54.3,
+    "relY": -58.1,
+    "lat": 25.007297280565933,
+    "lng": 121.53656108521193,
+    "spaceConfig": "B1~3F: 科學教育研究所; 4~7F: 科學教育中心; 8F: 營養科學學位學程"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_MATH",
+    "buildingName": "數學系數學館",
+    "buildingCode": "M",
+    "prefixes": [
+      "數學館",
+      "數學"
+    ],
+    "aliases": [
+      "M"
+    ],
+    "relX": -54.2,
+    "relY": -59,
+    "lat": 25.00728992739065,
+    "lng": 121.53656159608632,
+    "spaceConfig": "數學學系專業館舍"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_LIB",
+    "buildingName": "公館校區圖書分館",
+    "buildingCode": "分館",
+    "prefixes": [
+      "圖書分館"
+    ],
+    "aliases": [
+      "分館",
+      "公館圖書館"
+    ],
+    "relX": -90.2,
+    "relY": -93.6,
+    "lat": 25.006978036819504,
+    "lng": 121.53620537773402,
+    "spaceConfig": "圖書館公館分館"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_CHENG_LOU",
+    "buildingName": "誠樓",
+    "buildingCode": "誠樓",
+    "prefixes": [
+      "誠樓"
+    ],
+    "aliases": [],
+    "relX": -124.6,
+    "relY": -182.9,
+    "lat": 25.006174969445873,
+    "lng": 121.53586464276187,
+    "spaceConfig": "教學大樓"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SCI_APP",
+    "buildingName": "應用科學大樓",
+    "buildingCode": "應科",
+    "prefixes": [
+      "應科"
+    ],
+    "aliases": [
+      "理圖",
+      "AP"
+    ],
+    "relX": -132.5,
+    "relY": -141.1,
+    "lat": 25.006550417095365,
+    "lng": 121.53578593226024,
+    "spaceConfig": "1F: 資訊工程學系; 2F: 資訊工程學系; 3F~4F: 光電學程/所; 5F: 資訊工程學系"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SCI_A",
+    "buildingName": "理學院 A棟",
+    "buildingCode": "A",
+    "prefixes": [
+      "A",
+      "Ａ"
+    ],
+    "aliases": [
+      "理A"
+    ],
+    "relX": -162.1,
+    "relY": -32.9,
+    "lat": 25.00752467809248,
+    "lng": 121.53549302440902,
+    "spaceConfig": "1F: 物理學系、化學系、生科系; 2F: 物理學系; 3F: 化學系、生命科學系; 4F: 化學系"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SCI_B",
+    "buildingName": "理學院 B棟",
+    "buildingCode": "B",
+    "prefixes": [
+      "B",
+      "Ｂ"
+    ],
+    "aliases": [
+      "理B"
+    ],
+    "relX": -147.3,
+    "relY": -69.3,
+    "lat": 25.007196586077765,
+    "lng": 121.53563975070756,
+    "spaceConfig": "1F: 學生輔導中心、健康中心、教室; 2F: 地科系、生科系; 3F: 生命科學系; 4F: 地球科學系"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SCI_C",
+    "buildingName": "理學院 C棟研究室教室",
+    "buildingCode": "C",
+    "prefixes": [
+      "C",
+      "Ｃ"
+    ],
+    "aliases": [
+      "理C"
+    ],
+    "relX": -165.9,
+    "relY": -108.2,
+    "lat": 25.00684704058838,
+    "lng": 121.53545571281211,
+    "spaceConfig": "1~4F: 研究室、教室"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SCI_D",
+    "buildingName": "理學院 D棟實驗室",
+    "buildingCode": "D",
+    "prefixes": [
+      "D",
+      "Ｄ"
+    ],
+    "aliases": [
+      "理D"
+    ],
+    "relX": -182.4,
+    "relY": -66.9,
+    "lat": 25.00721894805306,
+    "lng": 121.5352920980628,
+    "spaceConfig": "1F: 物理系; 2F: 物理系、生命科學系; 3F: 生命科學系、化學系; 4F: 化學系"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SCI_E",
+    "buildingName": "理學院 E棟教室",
+    "buildingCode": "E",
+    "prefixes": [
+      "E",
+      "Ｅ"
+    ],
+    "aliases": [
+      "理E"
+    ],
+    "relX": -258.5,
+    "relY": -68.6,
+    "lat": 25.007203148085843,
+    "lng": 121.5345383973064,
+    "spaceConfig": "教室"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SCI_F",
+    "buildingName": "理學院 F棟",
+    "buildingCode": "F",
+    "prefixes": [
+      "F",
+      "Ｆ"
+    ],
+    "aliases": [
+      "理F"
+    ],
+    "relX": -254.7,
+    "relY": -36.1,
+    "lat": 25.00749605483978,
+    "lng": 121.53457594823378,
+    "spaceConfig": "1F: 物理學系; 2F: 生命科學系; 3F: 化學系; 4F: 地球科學系"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_ANIMAL",
+    "buildingName": "動物房",
+    "buildingCode": "動物房",
+    "prefixes": [
+      "動物房"
+    ],
+    "aliases": [],
+    "relX": -281.9,
+    "relY": -64.8,
+    "lat": 25.007237178781917,
+    "lng": 121.53430638621948,
+    "spaceConfig": "實驗動物房舍"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_S",
+    "buildingName": "教學研究大樓 S棟",
+    "buildingCode": "S",
+    "prefixes": [
+      "S",
+      "Ｓ"
+    ],
+    "aliases": [
+      "教研S棟"
+    ],
+    "relX": -260.9,
+    "relY": 24,
+    "lat": 25.008036643303182,
+    "lng": 121.5345146813803,
+    "spaceConfig": "S101、S102、S201~S606教室; 6F: 地科系(海環所); 7F: 物理系; 8F: 地科系"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_SPORTS",
+    "buildingName": "體育運動大樓",
+    "buildingCode": "體運",
+    "prefixes": [
+      "體運"
+    ],
+    "aliases": [
+      "重量訓練室二"
+    ],
+    "relX": -201.5,
+    "relY": 132.8,
+    "lat": 25.009015061097994,
+    "lng": 121.53510328783098,
+    "spaceConfig": "1F: 力學實驗室、生理實驗室、教室、體育系暨體育組辦公室; 2F: 運動競技學系、教室; 3F: 會議室、運動行為實驗室、教室"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_GYM",
+    "buildingName": "體育館",
+    "buildingCode": "體",
+    "prefixes": [
+      "體",
+      "體0"
+    ],
+    "aliases": [
+      "體育館一",
+      "體育館二",
+      "金牌講堂",
+      "武術房一",
+      "桌球室",
+      "體操房",
+      "重量訓練室一",
+      "大韻律教室",
+      "小韻律教室",
+      "行健閣"
+    ],
+    "relX": -190,
+    "relY": 97.3,
+    "lat": 25.008695847989006,
+    "lng": 121.53521695833786,
+    "spaceConfig": "室內體育館"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_ZHONGZHENG",
+    "buildingName": "中正堂",
+    "buildingCode": "中正",
+    "prefixes": [
+      "中正堂"
+    ],
+    "aliases": [],
+    "relX": -114.4,
+    "relY": 45.1,
+    "lat": 25.008226350196427,
+    "lng": 121.53596546333333,
+    "spaceConfig": "大禮堂集會場地"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_FIELD",
+    "buildingName": "運動場(操場)",
+    "buildingCode": "操場",
+    "prefixes": [
+      "操場二"
+    ],
+    "aliases": [
+      "運動場"
+    ],
+    "relX": -118.3,
+    "relY": 162.6,
+    "lat": 25.009283416337496,
+    "lng": 121.53592695907624,
+    "spaceConfig": "室外田徑操場"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_TENNIS",
+    "buildingName": "硬式網球場",
+    "buildingCode": "網球",
+    "prefixes": [
+      "網球場二"
+    ],
+    "aliases": [],
+    "relX": -20.5,
+    "relY": 99.8,
+    "lat": 25.008718949219563,
+    "lng": 121.53689536686407,
+    "spaceConfig": "室外硬式網球場"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_BB_COURT",
+    "buildingName": "籃球場",
+    "buildingCode": "籃球",
+    "prefixes": [
+      "室外籃球場一",
+      "籃球場"
+    ],
+    "aliases": [],
+    "relX": -50.4,
+    "relY": 178.8,
+    "lat": 25.009429503885436,
+    "lng": 121.53659996086927,
+    "spaceConfig": "室外籃球場"
+  },
+  {
+    "campus": "公館校區",
+    "buildingId": "GG_VB",
+    "buildingName": "排網球場",
+    "buildingCode": "排網球",
+    "prefixes": [
+      "排網球場"
+    ],
+    "aliases": [],
+    "relX": -69.3,
+    "relY": 223.3,
+    "lat": 25.00982981456187,
+    "lng": 121.53641222621057,
+    "spaceConfig": "室外排網球場"
+  },
+  {
+    "campus": "校外",
+    "buildingId": "OUT_YUNHE",
+    "buildingName": "雲和教學大樓",
+    "buildingCode": "雲",
+    "prefixes": [
+      "雲"
+    ],
+    "aliases": [],
+    "relX": 135,
+    "relY": -250,
+    "lat": 25.0241,
+    "lng": 121.5298,
+    "spaceConfig": "台北市大安區雲和街1號; 雲201~雲608教室"
+  },
+  {
+    "campus": "校外",
+    "buildingId": "OUT_QINGTIAN",
+    "buildingName": "青田教學街區",
+    "buildingCode": "青田",
+    "prefixes": [
+      "青田"
+    ],
+    "aliases": [],
+    "relX": 70,
+    "relY": 180,
+    "lat": 25.0281,
+    "lng": 121.5312,
+    "spaceConfig": "台北市大安區青田街5巷; 青田405室、青田406室"
+  },
+  {
+    "campus": "校外",
+    "buildingId": "OUT_TAISHUN",
+    "buildingName": "泰順街產學基地",
+    "buildingCode": "泰順",
+    "prefixes": [
+      "泰順"
+    ],
+    "aliases": [],
+    "relX": 180,
+    "relY": -280,
+    "lat": 25.0235,
+    "lng": 121.5305,
+    "spaceConfig": "台北市大安區泰順街; AI所研究室、產創學院會議室、綠能所研究室"
+  }
+]

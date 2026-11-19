@@ -7,6 +7,10 @@ export interface TimeSlot {
     day: Day;
     period: Period;
     location: string;
+    buildingName?: string;
+    floor?: number;
+    floorText?: string;
+    campus?: string;
 }
 
 export interface CourseRating {

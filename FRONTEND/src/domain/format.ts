@@ -21,6 +21,8 @@ export interface SlotBlock {
   start: string;
   end: string;
   location: string;
+  buildingName?: string;
+  floorText?: string;
 }
 
 /** Merges consecutive periods on the same day and in the same room into one block, ordered by day then time. */
@@ -37,7 +39,17 @@ export function slotBlocks(course: Course): SlotBlock[] {
       prev.end = p.end;
       prev.lastIdx = idx;
     } else {
-      blocks.push({ day: s.day, first: s.period, last: s.period, start: p.start, end: p.end, location: s.location, lastIdx: idx });
+      blocks.push({
+        day: s.day,
+        first: s.period,
+        last: s.period,
+        start: p.start,
+        end: p.end,
+        location: s.location,
+        buildingName: s.buildingName,
+        floorText: s.floorText,
+        lastIdx: idx,
+      });
     }
   }
   return blocks.map(({ lastIdx: _, ...b }) => b);

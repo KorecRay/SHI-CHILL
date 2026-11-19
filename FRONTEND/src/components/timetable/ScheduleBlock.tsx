@@ -17,6 +17,13 @@ export function ScheduleBlock({ block }: { block: GridBlock }) {
     const style = (COLOR_MODES[colorMode] ?? COLOR_MODES[0])?.pick(category) ?? CATEGORIES[category];
     const dimmed = filter !== null && filter !== category;
 
+    const displayLoc = block.buildingName
+        ? `${block.buildingName} ${block.floorText ?? ''}`.trim()
+        : location;
+    const fullLoc = block.buildingName
+        ? `${block.buildingName} ${block.floorText ?? ''} (${location})`.trim()
+        : location;
+
     return (
         <div
             className="min-h-0 p-[2px]"
@@ -28,12 +35,12 @@ export function ScheduleBlock({ block }: { block: GridBlock }) {
                 onDragEnd={endDrag}
                 onClick={() => openModal({ kind: 'detail', courseId: course.id })}
                 data-testid="schedule-block"
-                title={`${course.name}　${location}`}
+                title={`${course.name}　${fullLoc}`}
                 className={`h-full cursor-pointer overflow-hidden rounded-xl border-l-4 p-2 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md ${style.block} ${dimmed ? 'opacity-25' : ''
                     }`}
             >
                 <div className="truncate text-[13px] font-semibold leading-tight">{course.name}</div>
-                {span > 1 && <div className="mt-0.5 truncate text-[11px] opacity-70">{location}</div>}
+                {span > 1 && <div className="mt-0.5 truncate text-[11px] opacity-70">{displayLoc}</div>}
                 {span > 2 && <div className="mt-0.5 truncate text-[11px] opacity-70">{course.teacher}</div>}
             </div>
         </div>
