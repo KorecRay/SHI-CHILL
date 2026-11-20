@@ -1,0 +1,2 @@
+# Generated SQL is compared byte-for-byte by tests; keep LF even with core.autocrlf on Windows.
+*.sql text eol=lf
