@@ -21,6 +21,8 @@ export interface PendingConflict {
 interface ScheduleState {
   semester: string;
   majorDept: string;
+  /** The signed-in user's registered major; while set, it wins over the schedule doc and setMajorDept. */
+  lockedMajorDept: string | null;
   scheduledIds: string[];
   holdingIds: string[];
   settings: ScheduleSettings;
@@ -40,6 +42,8 @@ interface ScheduleState {
   redo: () => void;
   hydrate: (doc: Pick<ScheduleDoc, 'majorDept' | 'scheduledCourseIds' | 'holdingCourseIds' | 'settings'>) => void;
   setMajorDept: (dept: string) => void;
+  /** Pins majorDept to the registered major on sign-in; null on sign-out lets a guest pick again. */
+  lockMajorDept: (dept: string | null) => void;
   setSemester: (semester: string) => void;
   setColorMode: (mode: number) => void;
   setShowPeriodTime: (show: boolean) => void;
@@ -86,6 +90,7 @@ export const useScheduleStore = create<ScheduleState>()((set, get) => {
   return {
     semester: initialSemester(),
     majorDept: DEFAULT_MAJOR,
+    lockedMajorDept: null,
     scheduledIds: [],
     holdingIds: [],
     settings: DEFAULT_SETTINGS,
@@ -151,7 +156,7 @@ export const useScheduleStore = create<ScheduleState>()((set, get) => {
 
     hydrate: (doc) =>
       set({
-        majorDept: doc.majorDept === LEGACY_MAJOR ? DEFAULT_MAJOR : doc.majorDept || get().majorDept,
+        majorDept: get().lockedMajorDept ?? (doc.majorDept === LEGACY_MAJOR ? DEFAULT_MAJOR : doc.majorDept || get().majorDept),
         scheduledIds: doc.scheduledCourseIds,
         holdingIds: doc.holdingCourseIds.filter((id) => !doc.scheduledCourseIds.includes(id)),
         settings: doc.settings,
@@ -160,8 +165,15 @@ export const useScheduleStore = create<ScheduleState>()((set, get) => {
       }),
 
     setMajorDept: (dept) => {
-      if (dept === get().majorDept) return;
+      if (get().lockedMajorDept !== null || dept === get().majorDept) return;
       set({ majorDept: dept, revision: get().revision + 1 });
+    },
+
+    lockMajorDept: (dept) => {
+      const locked = dept || null;
+      if (locked === get().lockedMajorDept && (locked === null || locked === get().majorDept)) return;
+      // No revision bump: this mirrors the account, it is not a user edit to save.
+      set(locked ? { lockedMajorDept: locked, majorDept: locked } : { lockedMajorDept: null });
     },
 
     setSemester: (semester) => {

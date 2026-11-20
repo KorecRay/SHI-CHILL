@@ -165,7 +165,12 @@ export function startSyncEngine() {
     }
   });
 
+  // The registered major always wins while signed in, including when /me refreshes the same user.
+  const lockMajor = () => useScheduleStore.getState().lockMajorDept(useAuthStore.getState().user?.majorDept ?? null);
+  lockMajor();
+
   useAuthStore.subscribe((s, prev) => {
+    if (s.user?.majorDept !== prev.user?.majorDept || s.user?.id !== prev.user?.id) lockMajor();
     if (s.user?.id === prev.user?.id) return;
     clearTimer();
     pending = null;
