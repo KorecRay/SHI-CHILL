@@ -1,6 +1,6 @@
 import { COLOR_MODES } from '../../domain/categories';
 import { useScheduleStore } from '../../stores/scheduleStore';
-import { useUiStore } from '../../stores/uiStore';
+import { CENTER_VIEWS, useUiStore } from '../../stores/uiStore';
 import { IconButton } from '../ui/Button';
 import { ClockIcon, PaletteIcon } from '../ui/icons';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -18,18 +18,19 @@ export function TimetableToolbar() {
 
     const viewSwitch = (
         <SegmentedControl
-            className="w-28 shrink-0"
-            ariaLabel="排課或選課"
+            className="w-40 shrink-0"
+            ariaLabel="排課、選課或學分"
             options={[
                 { key: 'plan', label: '排課' },
                 { key: 'enroll', label: '選課' },
+                { key: 'credits', label: '學分' },
             ]}
             value={centerView}
-            onChange={(k) => setCenterView(k === 'enroll' ? 'enroll' : 'plan')}
+            onChange={(k) => setCenterView(CENTER_VIEWS.find((v) => v === k) ?? 'plan')}
         />
     );
 
-    if (centerView === 'enroll') {
+    if (centerView !== 'plan') {
         return <div className="flex flex-wrap items-center gap-2 px-3 py-2">{viewSwitch}</div>;
     }
 

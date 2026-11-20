@@ -10,6 +10,7 @@
         "db:users:local": "wrangler d1 migrations apply shichill-users --local",
         "db:users:remote": "wrangler d1 migrations apply shichill-users --remote",
         "import-courses": "tsx scripts/import-courses.ts",
+        "import-curriculum": "tsx scripts/import-curriculum.ts",
         "ratings:gen": "tsx scripts/ratings/generate-ratings.ts",
         "ratings:verify": "tsx scripts/ratings/verify-ratings.ts",
         "preenroll:gen": "tsx scripts/preenroll/generate-preenroll.ts",

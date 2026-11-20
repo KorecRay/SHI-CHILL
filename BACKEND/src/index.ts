@@ -5,6 +5,8 @@ import { secureHeaders } from 'hono/secure-headers';
 import { authRoutes } from './auth';
 import type { AppEnv } from './env';
 import { courseRoutes } from './routes/courses';
+import { creditRoutes } from './routes/credits';
+import { curriculumRoutes } from './routes/curriculum';
 import { enrollRoutes } from './routes/enroll';
 import { scheduleRoutes } from './routes/schedule';
 
@@ -21,6 +23,8 @@ app.use('/api/*', secureHeaders(), csrf(), async (c, next) => {
 app.route('/api/auth', authRoutes);
 app.route('/api/courses', courseRoutes);
 app.route('/api/schedule', scheduleRoutes);
+app.route('/api/curriculum', curriculumRoutes);
+app.route('/api/credits', creditRoutes);
 app.route('/api', enrollRoutes);
 
 app.notFound((c) => c.json({ error: '找不到路由' }, 404));

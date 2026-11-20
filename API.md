@@ -345,6 +345,95 @@ Response `409` (版本衝突)：
 
 `FRONTEND/src/stores/syncEngine.ts` 已經照這個流程實作。遇到 `409` 時以伺服器版本為準，丟掉這個分頁尚未儲存的修改，並由 `SyncNotice` 在畫面上方顯示提示，告訴使用者課表已在其他裝置更新。版本號以學期為單位，換學期或換帳號時要重新 `GET`。
 
+## 修課地圖與學分紀錄
+
+### GET /api/curriculum
+
+**不需要登入**。查某個系所的修課地圖 (畢業學分標準和地圖上的課)，給「學分」頁用。一律用 115 學年的地圖，不分入學年。地圖是靜態資料，同一系前端抓一次即可。
+
+Query：`dept` (必填)，系所名稱，與 `Course.dept`、`User.majorDept` 相同，例如 `資工系（學）`。後端用課程資料把系所名稱對到地圖的系所代碼 (例：`資工系（學）` → `SU47`)。
+
+Response `200`：
+
+```json
+{
+  "deptCode": "SU47",
+  "deptName": "資訊工程學系",
+  "year": "115",
+  "required": { "common": 32, "deptRequired": 15, "deptElective": 54, "free": 27, "total": 128 },
+  "commonGroups": ["1 中文 應修4.0學分", "1-1 中文閱讀與思辨 2.0", "…", "4 體育 應修4.0學分，至少通過4科"],
+  "courses": [
+    { "code": "CSU0001", "name": "程式設計（一）", "credits": 3, "section": "dept_required", "groupPath": "", "groupName": "", "remarks": "" }
+  ]
+}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `required` | 共同必修、系必修、系選修、自由選修、畢業最低學分 |
+| `commonGroups` | 共同必修的群組說明 (中文、英文、通識、體育)，照地圖原本的順序。共同必修沒有課程清單 |
+| `courses` | 地圖上的課，照地圖原本的順序。一個系最多約 650 門 |
+| `section` | `dept_required` (系必修)、`dept_elective` (系選修)、`free_elective` (自由選修) |
+| `groupPath`、`groupName` | 地圖上的分組，沒有分組時是 `""` |
+| `credits` | 學分，地圖沒寫時是 `0` |
+| `remarks` | 備註，沒有時是 `""` |
+
+錯誤：`400 缺少系所`、`404 此系所目前沒有修課地圖` (系所不在課程資料裡，或這個系沒有 115 學年的地圖；目前有地圖的是 37 個系)。
+
+### GET /api/credits
+
+需要登入。讀取自己的學分紀錄：地圖上勾的「已修過」，以及手動輸入的「其他已修」。本學期課表上的課 (修課中) 不存在這裡，前端由課表算。
+
+Response `200`：
+
+```json
+{
+  "takenCodes": ["CSU0001", "CSU0013"],
+  "custom": [{ "id": "c1", "name": "網球", "credits": 2, "bucket": "free" }],
+  "version": 3
+}
+```
+
+沒有紀錄時是 `{ "takenCodes": [], "custom": [], "version": 0 }`。
+
+```ts
+type CreditBucket = 'common' | 'deptRequired' | 'deptElective' | 'free';  // 共同必修 / 系必修 / 系選修 / 自由選修
+```
+
+錯誤：`401`。
+
+### PUT /api/credits
+
+需要登入。整份覆寫學分紀錄，用 `baseVersion` 做樂觀鎖，用法和 [`PUT /api/schedule`](#put-apischedule) 一樣。
+
+Request：
+
+```json
+{
+  "takenCodes": ["CSU0001", "CSU0013"],
+  "custom": [{ "id": "c1", "name": "網球", "credits": 2, "bucket": "free" }],
+  "baseVersion": 2
+}
+```
+
+| 欄位 | 限制 |
+|---|---|
+| `takenCodes` | 最多 300 個，每個是 1–20 字的字串。重複的會合併 |
+| `custom` | 最多 100 筆 |
+| `custom[].id` | 1–64 字的字串，前端自己產生 (例如 `crypto.randomUUID()`) |
+| `custom[].name` | 1–64 字 |
+| `custom[].credits` | 0–20 的數字，可以有小數 |
+| `custom[].bucket` | `common`、`deptRequired`、`deptElective`、`free` 其中之一 |
+| `custom[].slot` | 選填，只有 `bucket` 是 `common` 時能帶：`chinese`、`english`、`pe`，或 `ge:humanities`、`ge:social`、`ge:natural`、`ge:logic`、`ge:cross`、`ge:selfStudy`、`ge:other`。沒帶的共同必修只算進共同必修總數 |
+| `baseVersion` | 整數，上次讀到的 `version`，第一次存是 `0` |
+
+Response `200`：`{ "version": 3 }`
+
+錯誤：
+- `400 學分紀錄格式錯誤`
+- `401`
+- `409 學分紀錄已在其他裝置更新`：`baseVersion` 不是最新的，沒有寫入。回應帶 `current` (目前伺服器上的 `{ takenCodes, custom, version }`)，前端以它為準重來
+
 ## 選課
 
 每個學期由一個 `EnrollmentDO` 排隊處理所有人的選課請求，依送出時間 (毫秒) 先後判定。選課的課程一律取自伺服器上**已儲存**的課表 (`PUT /api/schedule` 存進去的 `scheduledCourseIds`)，不接受前端另外送課號。所以送出前要確認課表已經同步完成。
@@ -513,6 +602,7 @@ curl -X PUT https://shi-chill.kr0912.workers.dev/api/admin/enroll/phase   -H "Au
 | `api/courses.ts` 的 `getCoursesByIds(semester, ids)` | `GET /api/courses/by-ids` |
 | `api/schedule.ts` 的 `getSchedule(semester)` | `GET /api/schedule` |
 | `api/schedule.ts` 的 `putSchedule(input, baseVersion)` | `PUT /api/schedule`，`409` 時回傳 `{ ok: false, current }` 而不是丟錯 |
+| `api/curriculum.ts` (FE 接上中) | `GET /api/curriculum`、`GET /api/credits`、`PUT /api/credits` |
 | `api/enroll.ts` 的 `getEnrollStatus`、`submitEnroll` | `GET /api/enroll/status`、`POST /api/enroll` |
 | `api/enroll.ts` 的 `getLiveSeats(semester, ids)` (FE 接上中) | `GET /api/enroll/seats` |
 

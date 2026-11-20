@@ -225,6 +225,38 @@ if (status.data.phase === 'closed') {
     assert.equal(await statusRow(), undefined, 'neither scheduled nor held: gone from status');
 }
 
+const map = await call('GET', `/api/curriculum?dept=${encodeURIComponent('資工系（學）')}`);
+assert.equal(map.status, 200, 'curriculum needs no login');
+assert.equal(map.data.deptCode, 'SU47', 'department name maps to the curriculum dept_code');
+assert.deepEqual(
+    map.data.required,
+    { common: 32, deptRequired: 15, deptElective: 54, free: 27, total: 128 },
+    '資工 115 graduation credits',
+);
+assert.ok(map.data.courses.some((c: { code: string; section: string }) => c.code === 'CSU0001' && c.section === 'dept_required'), 'map lists its courses');
+assert.ok(map.data.commonGroups.length > 0, 'map carries the common-required groups');
+const noMap = await call('GET', `/api/curriculum?dept=${encodeURIComponent('不存在系')}`);
+assert.equal(noMap.status, 404, 'unknown department has no map');
+assert.equal(noMap.data.error, '此系所目前沒有修課地圖');
+
+assert.equal((await call('GET', '/api/credits')).status, 401, 'credits need auth');
+assert.deepEqual((await call('GET', '/api/credits', { session })).data, { takenCodes: [], custom: [], version: 0 }, 'no credit record yet');
+const record = { takenCodes: ['CSU0001', 'CSU0013'], custom: [{ id: 'c1', name: '網球', credits: 2, bucket: 'free' }] };
+const savedCredits = await call('PUT', '/api/credits', { session, body: { ...record, baseVersion: 0 } });
+assert.deepEqual([savedCredits.status, savedCredits.data.version], [200, 1], 'credits saved');
+assert.deepEqual((await call('GET', '/api/credits', { session })).data, { ...record, version: 1 }, 'credits read back unchanged');
+const staleCredits = await call('PUT', '/api/credits', { session, body: { takenCodes: [], custom: [], baseVersion: 0 } });
+assert.equal(staleCredits.status, 409, 'stale credits baseVersion is 409');
+assert.deepEqual(staleCredits.data.current, { ...record, version: 1 }, '409 returns the newer credit record');
+const badBucket = { ...record, custom: [{ id: 'c2', name: 'x', credits: 2, bucket: 'other' }], baseVersion: 1 };
+assert.equal((await call('PUT', '/api/credits', { session, body: badBucket })).status, 400, 'unknown bucket is 400');
+const slotted = { takenCodes: [], custom: [{ id: 'c3', name: '中文閱讀與思辨', credits: 2, bucket: 'common', slot: 'chinese' }] };
+const savedSlot = await call('PUT', '/api/credits', { session, body: { ...slotted, baseVersion: 1 } });
+assert.equal(savedSlot.status, 200, 'common slot saved');
+assert.deepEqual((await call('GET', '/api/credits', { session })).data.custom, slotted.custom, 'common slot read back');
+const badSlot = { takenCodes: [], custom: [{ id: 'c4', name: 'x', credits: 2, bucket: 'common', slot: 'ge:moon' }], baseVersion: 2 };
+assert.equal((await call('PUT', '/api/credits', { session, body: badSlot })).status, 400, 'unknown common slot is 400');
+
 const pre = await fetch(BASE + '/api/schedule', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'PUT' } });
 assert.equal(pre.headers.get('access-control-allow-origin'), null, 'no CORS grant for other origins');
 const formPost = await fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'text/plain' }, body: '{}' });
