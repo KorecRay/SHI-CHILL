@@ -3,6 +3,7 @@ import {
     type CourseResult,
     type CourseRow,
     type EnrollPhase,
+    type Holding,
     reservedSeats,
     strategyFor,
     type Submission,
@@ -29,7 +30,9 @@ export type Write =
     | { kind: 'course'; courseId: string; category: Category; capacity: number; reservedSeats: number }
     | { kind: 'seat'; courseId: string; userId: string; pool: Pool; ts: number; requestId: string; decidedAt: number }
     | { kind: 'lottery'; courseId: string; userId: string; ts: number; requestId: string }
-    | { kind: 'full'; courseId: string; userId: string; ts: number };
+    | { kind: 'full'; courseId: string; userId: string; ts: number }
+    | { kind: 'drop_seat'; courseId: string; userId: string }
+    | { kind: 'drop_lottery'; courseId: string; userId: string };
 
 export interface Allocation {
     results: CourseResult[];
@@ -47,18 +50,35 @@ const freshLedger = (c: CourseRow): CourseLedger => ({
 });
 
 /**
- * Decides every course of one submission, in order. Courses are independent: one being full does not affect the rest.
+ * A submission is the whole schedule: whatever the user holds that is no longer in it is dropped first, then every
+ * course of the submission is decided in order. Courses are independent: one being full does not affect the rest.
  * `ledgers` holds what is already stored; a course missing from it is seen for the first time.
+ * `held` is what this user holds right now. Closed drops nothing.
  */
 export function allocate(
     phase: EnrollPhase,
     s: Submission,
     ledgers: ReadonlyMap<string, CourseLedger>,
     now: number,
+    held: readonly Holding[] = [],
 ): Allocation {
     const results: CourseResult[] = [];
     const writes: Write[] = [];
     const working = new Map<string, CourseLedger>();
+
+    if (phase !== 'closed') {
+        const kept = new Set(s.courses.map((c) => c.courseId));
+        const dropped = new Map<string, Holding['kind']>();
+        for (const h of held) {
+            if (kept.has(h.courseId)) continue;
+            writes.push({ kind: h.kind === 'seat' ? 'drop_seat' : 'drop_lottery', courseId: h.courseId, userId: s.userId });
+            // A course held as both a seat and a lottery entry still reports once, as the seat.
+            if (dropped.get(h.courseId) !== 'seat') dropped.set(h.courseId, h.kind);
+        }
+        for (const [courseId, kind] of dropped) {
+            results.push({ courseId, name: '', strategy: kind === 'seat' ? 'fcfs' : 'lottery', outcome: 'dropped' });
+        }
+    }
 
     for (const course of s.courses) {
         const base = { courseId: course.courseId, name: course.name };

@@ -53,7 +53,15 @@ export type CourseOutcome =
     | 'already_enrolled'
     | 'already_registered'
     | 'not_open'
-    | 'not_found';
+    | 'not_found'
+    /** Held before, no longer in the submitted schedule: the seat or lottery entry was released. */
+    | 'dropped';
+
+/** What a user currently holds in the DO: a first-come seat or a lottery entry. full_marks are not holdings. */
+export interface Holding {
+    courseId: string;
+    kind: 'seat' | 'lottery';
+}
 
 export interface CourseResult {
     courseId: string;

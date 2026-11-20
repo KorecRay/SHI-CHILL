@@ -5,6 +5,7 @@ import {
     type CourseResult,
     type EnrollPhase,
     type EnrollStatus,
+    type Holding,
     parseCategory,
     parsePhase,
     strategyFor,
@@ -77,7 +78,9 @@ export class EnrollmentDO extends DurableObject<Env> {
         user_id   TEXT NOT NULL,
         ts        INTEGER NOT NULL,
         PRIMARY KEY (course_id, user_id)
-      );`);
+      );
+      CREATE INDEX IF NOT EXISTS idx_seats_user ON seats(user_id);
+      CREATE INDEX IF NOT EXISTS idx_lottery_user ON lottery_entries(user_id);`);
     }
 
     getPhase(): EnrollPhase {
@@ -128,6 +131,19 @@ export class EnrollmentDO extends DurableObject<Env> {
         };
     }
 
+    /** Everything this user holds: seats first, then lottery entries. */
+    getHoldings(userId: string): Holding[] {
+        return this.sql
+            .exec<{ course_id: string; kind: Holding['kind'] }>(
+                `SELECT course_id, 'seat' AS kind FROM seats WHERE user_id = ?1
+                 UNION ALL
+                 SELECT course_id, 'lottery' AS kind FROM lottery_entries WHERE user_id = ?1`,
+                userId,
+            )
+            .toArray()
+            .map((r) => ({ courseId: r.course_id, kind: r.kind }));
+    }
+
     private seatCounts(courseId: string): CourseSeats {
         const row = this.sql
             .exec<{ seats: number; lottery_entries: number }>(
@@ -175,7 +191,7 @@ export class EnrollmentDO extends DurableObject<Env> {
                 myLottery: row.my_lottery === 1,
             });
         }
-        const { results, writes } = allocate(phase, s, ledgers, Date.now());
+        const { results, writes } = allocate(phase, s, ledgers, Date.now(), this.getHoldings(s.userId));
         this.ctx.storage.transactionSync(() => writes.forEach((w) => this.write(w)));
         return results;
     }
@@ -223,6 +239,12 @@ export class EnrollmentDO extends DurableObject<Env> {
                 return;
             case 'full':
                 this.sql.exec('INSERT OR REPLACE INTO full_marks (course_id, user_id, ts) VALUES (?, ?, ?)', w.courseId, w.userId, w.ts);
+                return;
+            case 'drop_seat':
+                this.sql.exec('DELETE FROM seats WHERE course_id = ? AND user_id = ?', w.courseId, w.userId);
+                return;
+            case 'drop_lottery':
+                this.sql.exec('DELETE FROM lottery_entries WHERE course_id = ? AND user_id = ?', w.courseId, w.userId);
                 return;
         }
     }

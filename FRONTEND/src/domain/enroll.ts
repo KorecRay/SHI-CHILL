@@ -12,6 +12,7 @@ export const COURSE_OUTCOMES = [
   'already_registered',
   'not_open',
   'not_found',
+  'dropped',
 ] as const;
 export type CourseOutcome = (typeof COURSE_OUTCOMES)[number];
 
@@ -24,6 +25,10 @@ export interface EnrollCourseStatus {
   capacity: number;
   taken: number;
   outcome: CourseOutcome | 'unknown' | null;
+  /** In the schedule saved on the server. */
+  inSchedule: boolean;
+  /** Holds a seat or a lottery entry in this course on the server. */
+  held: boolean;
 }
 
 export interface EnrollStatus {
@@ -82,6 +87,7 @@ export const STATUS_VIEW: Record<RowStatus, { label: string; note?: string; tone
   already_registered: { label: '已登記抽籤', note: '先前已處理', tone: BLUE },
   not_open: { label: '尚未開放', tone: GRAY },
   not_found: { label: '查無此課', tone: AMBER },
+  dropped: { label: '已退選', tone: GRAY },
   unknown: { label: '狀態不明', tone: AMBER },
 };
 
@@ -90,8 +96,52 @@ export const rowStatus = (outcome: CourseOutcome | 'unknown' | null): RowStatus 
 /** Seats still open; `taken` includes pre-enrolled students, so it can exceed capacity. */
 export const seatsLeft = (c: Pick<EnrollCourseStatus, 'capacity' | 'taken'>) => Math.max(0, c.capacity - c.taken);
 
-const HOLDS_SEAT: ReadonlySet<RowStatus> = new Set(['enrolled', 'already_enrolled']);
+/** Outcomes that mean the server holds a seat or lottery entry; only used when the server does not send `held`. */
+const HOLDING: ReadonlySet<RowStatus> = new Set(['enrolled', 'already_enrolled', 'lottery_registered', 'already_registered']);
+export const holdsFromOutcome = (outcome: CourseOutcome | 'unknown' | null) => HOLDING.has(rowStatus(outcome));
 
 /** A first-come course with no seat left that this student does not already hold; shown before submitting, the server still decides. */
-export const isFullForMe = (c: Pick<EnrollCourseStatus, 'strategy' | 'capacity' | 'taken'>, outcome: CourseOutcome | 'unknown' | null) =>
-  c.strategy === 'fcfs' && c.taken >= c.capacity && !HOLDS_SEAT.has(rowStatus(outcome));
+export const isFullForMe = (c: Pick<EnrollCourseStatus, 'strategy' | 'capacity' | 'taken'>, held: boolean) =>
+  c.strategy === 'fcfs' && c.taken >= c.capacity && !held;
+
+/** Like a git diff: `add` = in the schedule but not held on the server, `drop` = held but no longer in the schedule. */
+export type PendingChange = 'add' | 'drop' | null;
+
+export interface EnrollRow {
+  courseId: string;
+  inSchedule: boolean;
+  held: boolean;
+  lastOutcome: CourseOutcome | 'unknown' | null;
+  change: PendingChange;
+  strategy: Strategy | null;
+  /** null while the server has not reported this course yet (added to the schedule after the last fetch). */
+  capacity: number | null;
+  taken: number | null;
+}
+
+/**
+ * Compares the live schedule with what the server holds. Schedule order first, then held courses no longer scheduled.
+ * Courses neither scheduled nor held are left out.
+ */
+export function diffEnrollment(scheduleIds: readonly string[], status: EnrollStatus | null): EnrollRow[] {
+  const byId = new Map((status?.courses ?? []).map((c) => [c.courseId, c]));
+  const scheduled = new Set(scheduleIds);
+  const row = (courseId: string, inSchedule: boolean): EnrollRow => {
+    const c = byId.get(courseId);
+    const held = c?.held ?? false;
+    return {
+      courseId,
+      inSchedule,
+      held,
+      lastOutcome: c?.outcome ?? null,
+      change: inSchedule && !held ? 'add' : !inSchedule && held ? 'drop' : null,
+      strategy: c?.strategy ?? null,
+      capacity: c ? c.capacity : null,
+      taken: c ? c.taken : null,
+    };
+  };
+  return [
+    ...[...scheduled].map((id) => row(id, true)),
+    ...[...byId.values()].filter((c) => c.held && !scheduled.has(c.courseId)).map((c) => row(c.courseId, false)),
+  ];
+}

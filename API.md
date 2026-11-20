@@ -349,6 +349,8 @@ Response `409` (版本衝突)：
 
 每個學期由一個 `EnrollmentDO` 排隊處理所有人的選課請求，依送出時間 (毫秒) 先後判定。選課的課程一律取自伺服器上**已儲存**的課表 (`PUT /api/schedule` 存進去的 `scheduledCourseIds`)，不接受前端另外送課號。所以送出前要確認課表已經同步完成。
 
+**送出 = 把課表同步到伺服器**，像 git push：課表有、伺服器還沒持有的課去搶或登記抽籤；伺服器持有、但課表已經沒有的課**退選並釋出名額**。只改課表不送出，伺服器上的選課結果不會動。「持有」指先搶搶到的座位，或已登記的抽籤；額滿 (`full`) 只是紀錄，不算持有。
+
 ### 規則
 
 選課分三個階段，由管理員用 [`PUT /api/admin/enroll/phase`](#put-apiadminenrollphase) 切換：
@@ -365,6 +367,7 @@ Response `409` (版本衝突)：
 - 第一階段的必修會先保留名額給本系同學，目前保留人數一律是 0。
 - 同一份課表裡每門課各自判定，某門額滿不影響其他門。部分成功是正常結果。
 - 同一個人重送同一門課不會多佔座位，只會拿到 `already_enrolled` 或 `already_registered`。所以送出失敗時可以放心重送。
+- 退選在 `phase1`、`phase2` 都可以，`closed` 時什麼都不動。退選和加選在同一次送出裡處理，先退後加，釋出的名額可以被同一輪排在後面的人搶到。已經退掉的課再送一次不會有任何變化。
 
 ### 型別
 
@@ -378,6 +381,7 @@ type CourseOutcome =
   | 'lottery_registered'  // 已登記抽籤
   | 'already_enrolled'    // 之前就搶到了 (重送)
   | 'already_registered'  // 之前就登記過抽籤 (重送)
+  | 'dropped'             // 已退選：伺服器持有、但課表裡已經沒有，座位或抽籤登記已釋出
   | 'not_open'            // 目前不是選課時間
   | 'not_found';          // 課表裡的課號在課程資料裡找不到
 
@@ -391,7 +395,7 @@ interface CourseResult {
 
 ### GET /api/enroll/status
 
-需要登入。查詢已存課表裡每門課的選課狀態，給選課畫面顯示名額和結果。
+需要登入。查詢已存課表裡的課，加上伺服器還持有、但已不在課表裡的課 (待退選)，給選課畫面比較「伺服器狀態」和「課表目前的樣子」。
 
 Query：`semester` (必填)。
 
@@ -401,21 +405,24 @@ Response `200`：
 {
   "phase": "phase1",
   "courses": [
-    { "courseId": "1005", "strategy": "fcfs", "capacity": 27, "taken": 1, "outcome": "enrolled" },
-    { "courseId": "0001", "strategy": "lottery", "capacity": 50, "taken": 1, "outcome": "lottery_registered" },
-    { "courseId": "1477", "strategy": "fcfs", "capacity": 0, "taken": 0, "outcome": "full" },
-    { "courseId": "X999", "strategy": null, "capacity": 0, "taken": 0, "outcome": "not_found" }
+    { "courseId": "1005", "strategy": "fcfs", "capacity": 27, "taken": 14, "outcome": "enrolled", "inSchedule": true, "held": true },
+    { "courseId": "0001", "strategy": "lottery", "capacity": 50, "taken": 1, "outcome": null, "inSchedule": true, "held": false },
+    { "courseId": "1477", "strategy": "fcfs", "capacity": 0, "taken": 0, "outcome": "full", "inSchedule": true, "held": false },
+    { "courseId": "X999", "strategy": null, "capacity": 0, "taken": 0, "outcome": "not_found", "inSchedule": true, "held": false },
+    { "courseId": "2689", "strategy": "fcfs", "capacity": 170, "taken": 2, "outcome": "enrolled", "inSchedule": false, "held": true }
   ]
 }
 ```
 
 | 欄位 | 說明 |
 |---|---|
-| `courses` | 順序與已存課表的 `scheduledCourseIds` 相同。課表是空的時候是 `[]` |
+| `courses` | 先是已存課表的 `scheduledCourseIds` (同順序)，再接伺服器持有、但不在課表裡的課。兩邊都沒有時是 `[]` |
 | `strategy` | 依目前階段和課程分類決定，`closed` 時是 `null` |
 | `capacity` | 課程的 `限修人數`，也就是畫面上「已選 / 名額」的分母 |
 | `taken` | 與 [`GET /api/enroll/seats`](#get-apienrollseats) 同一個數字。先搶的課 (以及 `closed` 時) 是 `預先選上人數 + 模擬裡已被搶走的座位`，所以一開放就可能接近 `capacity`。抽籤的課只算抽籤登記人數，不加預先選上人數 |
-| `outcome` | 我在這門課的結果 (`enrolled`、`lottery_registered` 等)。還沒送出過是 `null`。課號找不到時是 `not_found`，此時 `capacity`、`taken` 都是 0 |
+| `outcome` | 我在這門課的結果 (`enrolled`、`lottery_registered` 等)。還沒送出過，或已經退選，是 `null`。課號找不到時是 `not_found`，此時 `capacity`、`taken` 都是 0 |
+| `inSchedule` | 目前已存課表裡有沒有這門課 |
+| `held` | 伺服器上有沒有持有 (搶到的座位或已登記的抽籤)。`inSchedule && !held` 代表下次送出會去搶；`!inSchedule && held` 代表下次送出會退選 |
 
 錯誤：`400 不支援的學期`、`401`、`503 請重新送出`。
 
@@ -448,7 +455,7 @@ Response `200`：
 
 ### POST /api/enroll
 
-需要登入。把已存課表裡所有課一次送去選，等全部判定完才回應。因為要排隊等前面的請求，回應時間通常比其他路由多 100 毫秒左右。
+需要登入。把已存課表同步到伺服器：課表裡的課一次送去選，伺服器持有、但課表已經沒有的課退選，等全部判定完才回應。因為要排隊等前面的請求，回應時間通常比其他路由多 100 毫秒左右。
 
 Request：`{ "semester": "115-1" }`
 
@@ -462,17 +469,18 @@ Response `200`：
     { "courseId": "1005", "name": "資料結構", "strategy": "fcfs", "outcome": "enrolled" },
     { "courseId": "0001", "name": "大學入門", "strategy": "lottery", "outcome": "lottery_registered" },
     { "courseId": "1477", "name": "歐洲文化與觀光移地教學", "strategy": "fcfs", "outcome": "full" },
-    { "courseId": "X999", "name": "", "strategy": null, "outcome": "not_found" }
+    { "courseId": "X999", "name": "", "strategy": null, "outcome": "not_found" },
+    { "courseId": "2689", "name": "現代化學專論（一）", "strategy": "fcfs", "outcome": "dropped" }
   ]
 }
 ```
 
-- `results` 的順序與已存課表的 `scheduledCourseIds` 相同，每門課一筆。上例的 `1477` 限修人數是 0，所以一定 `full`；`X999` 是課表裡存了但課程資料沒有的課號。
+- `results` 先是已存課表的 `scheduledCourseIds` (同順序)，每門課一筆；再接因為不在課表而退選的課 (`dropped`)，課名一樣會帶上。上例的 `1477` 限修人數是 0，所以一定 `full`；`X999` 是課表裡存了但課程資料沒有的課號。
 - 同一份課表再送一次，搶到的課變成 `already_enrolled`，抽籤的課變成 `already_registered`，座位數不變。
 - `submittedAt` 是伺服器收到請求的時間 (Unix 毫秒)，排隊就是依這個時間。
 - 階段是 `closed` 時一樣回 `200`，`phase` 是 `"closed"`，每門課的 `outcome` 都是 `not_open`。
 
-錯誤：`400 不支援的學期`、`400 課表是空的，請先排課並儲存`、`401`、`503 請重新送出`。
+錯誤：`400 不支援的學期`、`400 課表是空的，請先排課並儲存` (課表是空的、伺服器上也沒有持有任何課；還持有課時，空課表照樣送出，等於全部退選)、`401`、`503 請重新送出`。
 
 收到 `503` 代表請求在排隊時遺失 (例如伺服器重啟)，結果沒有判定。已經搶到的課不受影響，直接重送即可。
 

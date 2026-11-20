@@ -1,5 +1,6 @@
 import {
   COURSE_OUTCOMES,
+  holdsFromOutcome,
   ENROLL_PHASES,
   STRATEGIES,
   type CourseOutcome,
@@ -28,15 +29,19 @@ export function parseEnrollStatus(v: unknown): EnrollStatus {
   const r = isRecord(v) ? v : {};
   return {
     phase: parsePhase(r.phase),
-    courses: records(r.courses).map(
-      (c): EnrollCourseStatus => ({
+    courses: records(r.courses).map((c): EnrollCourseStatus => {
+      const outcome = parseOutcome(c.outcome);
+      return {
         courseId: c.courseId as string,
         strategy: parseStrategy(c.strategy),
         capacity: count(c.capacity),
         taken: count(c.taken),
-        outcome: parseOutcome(c.outcome),
-      }),
-    ),
+        outcome,
+        // Older servers list only saved-schedule courses and send neither flag.
+        inSchedule: typeof c.inSchedule === 'boolean' ? c.inSchedule : true,
+        held: typeof c.held === 'boolean' ? c.held : holdsFromOutcome(outcome),
+      };
+    }),
   };
 }
 

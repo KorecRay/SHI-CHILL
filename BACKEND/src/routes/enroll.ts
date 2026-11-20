@@ -123,12 +123,17 @@ export const enrollRoutes = new Hono<AppEnv>()
         const semester = parseSemester(c.req.query('semester'));
         if (!semester) return c.json({ error: '不支援的學期' }, 400);
         const userId = c.get('userId');
-        const ids = await savedCourseIds(c.env, userId, semester);
+        const enrollment = c.env.ENROLLMENT_DO.getByName(semester);
 
-        let live, status;
+        let ids: string[], scheduled: Set<string>, held: Set<string>, live, status;
         try {
+            const [saved, holdings] = await Promise.all([savedCourseIds(c.env, userId, semester), enrollment.getHoldings(userId)]);
+            scheduled = new Set(saved);
+            held = new Set(holdings.map((h) => h.courseId));
+            // Schedule order first, then courses only the server still holds (they are pending drops).
+            ids = [...new Set([...saved, ...held])];
             live = await liveSeats(c.env, semester, ids);
-            status = await c.env.ENROLLMENT_DO.getByName(semester).getStatus(userId, [...live.rows.keys()]);
+            status = await enrollment.getStatus(userId, [...live.rows.keys()]);
         } catch (e) {
             console.error('EnrollmentDO.getStatus failed', e);
             return c.json(BUFFER_LOST, 503);
@@ -137,10 +142,14 @@ export const enrollRoutes = new Hono<AppEnv>()
         return c.json({
             phase: live.phase,
             courses: ids.map((courseId) => {
+                const inSchedule = scheduled.has(courseId);
+                const isHeld = held.has(courseId);
                 const seat = live.seats.get(courseId);
-                if (!seat) return { courseId, strategy: null, capacity: 0, taken: 0, outcome: 'not_found' as const };
+                if (!seat) {
+                    return { courseId, strategy: null, capacity: 0, taken: 0, outcome: 'not_found' as const, inSchedule, held: isHeld };
+                }
                 const { strategy, capacity, taken } = seat;
-                return { courseId, strategy, capacity, taken, outcome: outcomes.get(courseId) ?? null };
+                return { courseId, strategy, capacity, taken, outcome: outcomes.get(courseId) ?? null, inSchedule, held: isHeld };
             }),
         });
     })
@@ -172,11 +181,22 @@ export const enrollRoutes = new Hono<AppEnv>()
         if (!semester) return c.json({ error: '不支援的學期' }, 400);
 
         const userId = c.get('userId');
-        const ids = await savedCourseIds(c.env, userId, semester);
-        if (ids.length === 0) return c.json({ error: '課表是空的，請先排課並儲存' }, 400);
+        const enrollment = c.env.ENROLLMENT_DO.getByName(semester);
+        let ids: string[], heldIds: string[];
+        try {
+            const [saved, holdings] = await Promise.all([savedCourseIds(c.env, userId, semester), enrollment.getHoldings(userId)]);
+            ids = saved;
+            heldIds = holdings.map((h) => h.courseId);
+        } catch (e) {
+            console.error('EnrollmentDO.getHoldings failed', e);
+            return c.json(BUFFER_LOST, 503);
+        }
+        // Submitting syncs the schedule: an empty one still drops whatever the server holds.
+        if (ids.length === 0 && heldIds.length === 0) return c.json({ error: '課表是空的，請先排課並儲存' }, 400);
 
         const [rows, user] = await Promise.all([
-            lookupCourses(c.env.COURSES_DB, semester, ids),
+            // Held courses are looked up too, so dropped results carry their names.
+            lookupCourses(c.env.COURSES_DB, semester, [...new Set([...ids, ...heldIds])]),
             c.env.USERS_DB.prepare('SELECT major_dept FROM users WHERE id = ?').bind(userId).first<{ major_dept: string }>(),
         ]);
         if (!user) return c.json({ error: '帳號不存在' }, 401);
@@ -195,11 +215,10 @@ export const enrollRoutes = new Hono<AppEnv>()
             }),
         };
 
-        const enrollment = c.env.ENROLLMENT_DO.getByName(semester);
         let decided: CourseResult[];
         let phase: EnrollPhase;
         try {
-            decided = submission.courses.length > 0 ? await enrollment.submit(submission) : [];
+            decided = submission.courses.length > 0 || heldIds.length > 0 ? await enrollment.submit(submission) : [];
             phase = await enrollment.getPhase();
         } catch (e) {
             console.error('EnrollmentDO.submit failed', e);
@@ -207,9 +226,14 @@ export const enrollRoutes = new Hono<AppEnv>()
         }
 
         const byId = new Map(decided.map((r) => [r.courseId, r]));
-        const results: CourseResult[] = ids.map(
-            (courseId) => byId.get(courseId) ?? { courseId, name: '', strategy: null, outcome: 'not_found' },
-        );
+        const scheduled = new Set(ids);
+        const results: CourseResult[] = [
+            ...ids.map((courseId) => byId.get(courseId) ?? { courseId, name: '', strategy: null, outcome: 'not_found' as const }),
+            // Courses dropped because they left the schedule; the DO may not know their names.
+            ...decided
+                .filter((r) => !scheduled.has(r.courseId))
+                .map((r) => ({ ...r, name: r.name || rows.get(r.courseId)?.name || '' })),
+        ];
         return c.json({ phase, submittedAt: ts, results } satisfies EnrollResponse);
     })
     .put('/admin/enroll/phase', async (c) => {

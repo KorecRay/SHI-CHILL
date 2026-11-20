@@ -186,6 +186,45 @@ assert.equal(
 );
 assert.ok(!('選修人數' in picked.data[0].raw), 'raw no longer carries the frozen 選修人數');
 
+// The original bug: a course removed from the schedule kept its seat. Submitting now syncs the schedule and drops it.
+// A separate user, so the main user's schedule stays at version 1 for --check-persisted.
+if (status.data.phase === 'closed') {
+    console.log('enroll drop scenario skipped: phase is closed');
+} else {
+    const DROP_ID = '2689'; // 選修 with plenty of seats: fcfs in phase1 and phase2.
+    const dropper = sessionOf(
+        await call('POST', '/api/auth/register', {
+            body: { email: `drop_${Date.now()}@ntnu.edu.tw`, password, name: '退選', majorDept: '資工系（學）' },
+        }),
+    );
+    const takenOf = async () => (await call('GET', `/api/enroll/seats?semester=${SEM}&ids=${DROP_ID}`)).data[0].taken as number;
+    const save = async (ids: string[], baseVersion: number) =>
+        assert.equal((await call('PUT', '/api/schedule', { session: dropper, body: { ...doc(ids, baseVersion), holdingCourseIds: [] } })).status, 200);
+    const statusRow = async () =>
+        (await call('GET', `/api/enroll/status?semester=${SEM}`, { session: dropper })).data.courses.find(
+            (s: { courseId: string }) => s.courseId === DROP_ID,
+        );
+
+    assert.equal((await call('POST', '/api/enroll', { session: dropper, body: { semester: SEM } })).status, 400, 'empty schedule holding nothing is 400');
+    await save([DROP_ID], 0);
+    const added = await call('POST', '/api/enroll', { session: dropper, body: { semester: SEM } });
+    assert.equal(added.data.results[0].outcome, 'enrolled', 'grabbed the seat');
+    const takenWhileHeld = await takenOf();
+
+    await save([], 1);
+    const pending = await statusRow();
+    assert.deepEqual([pending?.inSchedule, pending?.held], [false, true], 'removed from schedule but still held: pending drop');
+    assert.equal(await takenOf(), takenWhileHeld, 'saving the schedule alone does not release the seat');
+
+    const synced = await call('POST', '/api/enroll', { session: dropper, body: { semester: SEM } });
+    assert.equal(synced.status, 200, 'empty schedule still submits while holding a course');
+    const dropped = synced.data.results.find((r: { courseId: string }) => r.courseId === DROP_ID);
+    assert.equal(dropped?.outcome, 'dropped', 'submit drops the course');
+    assert.ok(dropped.name, 'dropped result carries the course name');
+    assert.equal(await takenOf(), takenWhileHeld - 1, 'drop releases the seat');
+    assert.equal(await statusRow(), undefined, 'neither scheduled nor held: gone from status');
+}
+
 const pre = await fetch(BASE + '/api/schedule', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'PUT' } });
 assert.equal(pre.headers.get('access-control-allow-origin'), null, 'no CORS grant for other origins');
 const formPost = await fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'text/plain' }, body: '{}' });

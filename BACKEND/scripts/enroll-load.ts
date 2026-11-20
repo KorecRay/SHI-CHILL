@@ -47,7 +47,8 @@ function setUp(): { users: { id: string; token: string; majorDept: string }[]; c
     query<PickedCourse>('shichill-courses', `SELECT serial_no, department, category, limit_count, pre_enrolled FROM course_view_115_1 WHERE ${where} ORDER BY ${order} LIMIT 1`)[0];
   const courses = {
     // Needs seats left after pre-enrolment, or the oversell check has nothing to check.
-    hot: pick(`category = '必修' AND limit_count <= 60 AND pre_enrolled < limit_count`, 'limit_count DESC, serial_no'),
+    // Most seats left, so half the winners dropping still frees a meaningful number of seats.
+    hot: pick(`category = '必修' AND limit_count <= 60 AND pre_enrolled < limit_count`, 'limit_count - pre_enrolled DESC, serial_no'),
     elective: pick(`category = '選修' AND pre_enrolled < limit_count`, 'limit_count DESC, serial_no'),
     genEd: pick(`category = '通識'`),
     pe: pick(`category = '體育'`),
@@ -202,6 +203,41 @@ try {
   assert.deepEqual(takenOf(await call('GET', `/api/enroll/status?semester=${SEM}`, { token: users[0]!.token })), takenBefore, 'seat counts unchanged after resubmitting');
   console.log('resubmit outcomes:', [...againOutcomes].join(', '));
 
+  const hotOutcome = (r: (typeof first)[number]) =>
+    (r.data.results as { courseId: string; outcome: string }[]).find((x) => x.courseId === hot.serial_no)?.outcome;
+  const winners = users.filter((_, i) => hotOutcome(first[i]!) === 'enrolled');
+  const losers = users.filter((_, i) => hotOutcome(first[i]!) === 'full');
+  const droppers = winners.slice(0, Math.max(1, Math.floor(winners.length / 2)));
+  assert.ok(droppers.length > 0 && losers.length > droppers.length, 'enough winners to drop and losers to regrab');
+  const withoutHot = ids.filter((id) => id !== hot.serial_no);
+  for (let i = 0; i < droppers.length; i += 50) {
+    const saved = await Promise.all(
+      droppers.slice(i, i + 50).map((u) =>
+        call('PUT', '/api/schedule', {
+          token: u.token,
+          body: { semester: SEM, majorDept: u.majorDept, scheduledCourseIds: withoutHot, holdingCourseIds: [], settings: {}, baseVersion: 1 },
+        }),
+      ),
+    );
+    saved.forEach((r) => assert.equal(r.status, 200, `save schedule without the hot course: ${JSON.stringify(r.data)}`));
+  }
+  const drops = await enrollAll(droppers);
+  assert.ok(drops.every((r) => r.status === 200), 'drop submissions answered 200');
+  for (const r of drops) {
+    const o = hotOutcome(r);
+    assert.ok(o === undefined || o === 'dropped', `hot course after removing it from the schedule: ${o}`);
+  }
+  const regrab = await enrollAll(losers);
+  assert.ok(regrab.every((r) => r.status === 200), 'regrab submissions answered 200');
+  const regrabbed = regrab.filter((r) => hotOutcome(r) === 'enrolled').length;
+  assert.equal(regrabbed, droppers.length, `exactly the ${droppers.length} released seats are taken again`);
+  assert.equal(regrab.filter((r) => hotOutcome(r) === 'full').length, losers.length - droppers.length, 'everyone else is still full');
+  const afterRegrab = await call('GET', `/api/enroll/status?semester=${SEM}`, { token: losers.at(-1)!.token });
+  assert.equal(takenOf(afterRegrab)[hot.serial_no], hot.pre_enrolled + hotWinners, 'hot course taken unchanged: not oversold');
+  console.log(
+    `drop round: ${droppers.length} dropped ${hot.serial_no}, ${regrabbed} of ${losers.length} regrabbed, taken ${takenOf(afterRegrab)[hot.serial_no]}/${hot.limit_count}`,
+  );
+
   await setPhase('closed');
   const closed = await call('POST', '/api/enroll', { token: users[0]!.token, body: { semester: SEM } });
   assert.ok((closed.data.results as { outcome: string }[]).every((x) => x.outcome === 'not_open'), 'closed: all not_open');
@@ -209,4 +245,17 @@ try {
   console.log('ENROLL LOAD TEST PASSED');
 } finally {
   stopWorker(worker);
+  // Test accounts and seats only live in this isolated state; remove them so nothing is left behind.
+  // workerd keeps its files open for a moment after taskkill, and rmSync's own maxRetries does not retry EPERM there.
+  rmSync(USERS_SQL, { force: true });
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      rmSync(PERSIST, { recursive: true, force: true });
+      break;
+    } catch (e) {
+      if (attempt >= 40) throw e;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  console.log(`removed test state ${PERSIST}`);
 }

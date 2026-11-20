@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { allocate, type CourseLedger, type Pending, type Pool, takeReady, WINDOW_MS, type Write } from '../../src/enrollment/allocate.ts';
-import type { Category, CourseOutcome, CourseRow, EnrollPhase, Submission } from '../../src/enrollment/rules.ts';
+import type { Category, CourseOutcome, CourseResult, CourseRow, EnrollPhase, Holding, Submission } from '../../src/enrollment/rules.ts';
 
 /** In-memory stand-in for the DO tables: builds ledgers the way the DO reads them and applies writes the way it stores them. */
 class Book {
@@ -36,14 +36,31 @@ class Book {
                 this.seats.set(w.courseId, m.set(w.userId, w.pool));
             }
             if (w.kind === 'lottery') this.lottery.set(w.courseId, (this.lottery.get(w.courseId) ?? new Set()).add(w.userId));
+            if (w.kind === 'drop_seat') this.seats.get(w.courseId)?.delete(w.userId);
+            if (w.kind === 'drop_lottery') this.lottery.get(w.courseId)?.delete(w.userId);
         }
     }
 
-    submit(phase: EnrollPhase, s: Submission): CourseOutcome[] {
-        const { results, writes } = allocate(phase, s, this.ledgers(s), s.ts);
+    held(userId: string): Holding[] {
+        return [
+            ...[...this.seats].filter(([, m]) => m.has(userId)).map(([courseId]) => ({ courseId, kind: 'seat' as const })),
+            ...[...this.lottery].filter(([, u]) => u.has(userId)).map(([courseId]) => ({ courseId, kind: 'lottery' as const })),
+        ];
+    }
+
+    /** Like the DO: look up what the user holds, decide, then store. */
+    sync(phase: EnrollPhase, s: Submission): CourseResult[] {
+        const { results, writes } = allocate(phase, s, this.ledgers(s), s.ts, this.held(s.userId));
         this.apply(writes);
-        assert.deepEqual(results.map((r) => r.courseId), s.courses.map((c) => c.courseId), 'results follow the submission order');
-        return results.map((r) => r.outcome);
+        const decided = results.filter((r) => r.outcome !== 'dropped');
+        assert.deepEqual(decided.map((r) => r.courseId), s.courses.map((c) => c.courseId), 'results follow the submission order');
+        return results;
+    }
+
+    submit(phase: EnrollPhase, s: Submission): CourseOutcome[] {
+        return this.sync(phase, s)
+            .filter((r) => r.outcome !== 'dropped')
+            .map((r) => r.outcome);
     }
 
     taken(courseId: string): number {
@@ -161,5 +178,69 @@ describe('allocate', () => {
         const req = course('C1', '必修', 1, { reservedSeats: 1 });
         assert.deepEqual(book.submit('phase2', sub('u1', 1, [ge, req])), ['enrolled', 'enrolled']);
         assert.deepEqual(book.submit('phase2', sub('u2', 2, [ge])), ['full']);
+    });
+});
+
+describe('allocate: a submission syncs the schedule, dropping what is no longer in it', () => {
+    const dropped = (rs: CourseResult[]) => rs.filter((r) => r.outcome === 'dropped').map((r) => [r.courseId, r.strategy]);
+
+    it('enrolled, then an empty schedule: dropped, and the seat count goes down by one', () => {
+        const book = new Book();
+        const cs = course('C1', '必修', 5);
+        book.submit('phase1', sub('a', 1, [cs]));
+        book.submit('phase1', sub('b', 2, [cs]));
+        assert.equal(book.taken('C1'), 2);
+        assert.deepEqual(dropped(book.sync('phase1', sub('a', 3, []))), [['C1', 'fcfs']]);
+        assert.equal(book.taken('C1'), 1);
+        assert.deepEqual(book.held('a'), []);
+    });
+
+    it('capacity 1: A holds the seat, A drops it, a later B in the same window gets it', () => {
+        const book = new Book();
+        const cs = course('C1', '必修', 1);
+        book.submit('phase1', sub('A', 1, [cs]));
+        assert.deepEqual(book.submit('phase1', sub('B', 2, [cs])), ['full'], 'full while A holds it');
+
+        const other = course('C2', '選修', 9);
+        const window: Pending[] = [
+            { submission: sub('B', 20, [cs]), arrivedAt: 0 },
+            { submission: sub('A', 10, [other]), arrivedAt: 1 },
+        ];
+        const { ready } = takeReady(window, 1 + WINDOW_MS);
+        assert.deepEqual(ready.map((p) => p.submission.userId), ['A', 'B'], 'A (ts 10) is served before B (ts 20)');
+        const [a, b] = ready.map((p) => book.sync('phase1', p.submission));
+        assert.deepEqual(dropped(a!), [['C1', 'fcfs']]);
+        assert.deepEqual(b!.map((r) => r.outcome), ['enrolled'], 'the released seat goes to B');
+        assert.deepEqual(Object.fromEntries(book.seats.get('C1') ?? []), { B: 'general' });
+    });
+
+    it('a lottery entry is dropped too', () => {
+        const book = new Book();
+        const ge = course('G1', '通識', 1);
+        book.submit('phase1', sub('u', 1, [ge]));
+        book.submit('phase1', sub('v', 2, [ge]));
+        assert.deepEqual(dropped(book.sync('phase1', sub('u', 3, []))), [['G1', 'lottery']]);
+        assert.deepEqual([...(book.lottery.get('G1') ?? [])], ['v']);
+    });
+
+    it('dropping twice: the second submission reports nothing and the seat count stays', () => {
+        const book = new Book();
+        const cs = course('C1', '必修', 5);
+        book.submit('phase1', sub('a', 1, [cs]));
+        book.submit('phase1', sub('b', 2, [cs]));
+        book.sync('phase1', sub('a', 3, []));
+        const second = allocate('phase1', sub('a', 4, []), new Map(), 4, book.held('a'));
+        assert.deepEqual(second, { results: [], writes: [] });
+        assert.equal(book.taken('C1'), 1);
+    });
+
+    it('closed: held courses are not dropped', () => {
+        const book = new Book();
+        const cs = course('C1', '必修', 5);
+        book.submit('phase1', sub('a', 1, [cs]));
+        const closed = book.sync('closed', sub('a', 2, []));
+        assert.deepEqual(closed, []);
+        assert.equal(book.taken('C1'), 1);
+        assert.deepEqual(book.held('a'), [{ courseId: 'C1', kind: 'seat' }]);
     });
 });
