@@ -1,3 +1,4 @@
+import { computeCommute, transitionLabel } from './commute';
 import { CREDIT_MAX, CREDIT_MIN, classify, creditLoad } from './credits';
 import { PERIODS, dayLabel } from './periods';
 import type { Course, CreditCategory, Day, Period } from './types';
@@ -92,6 +93,18 @@ export const ALERT_RULES: AlertRule[] = [
                     } satisfies ScheduleAlert,
                 ];
             }),
+    },
+    {
+        key: 'commute-late',
+        check: ({ courses }) =>
+            (computeCommute(courses)?.transitions ?? [])
+                .filter((t) => t.late)
+                .map((t) => ({
+                    id: `commute-late-${t.day}-${t.from.toIdx}`,
+                    level: 'warning',
+                    title: '跑班可能來不及',
+                    detail: `${transitionLabel(t)}${t.crossCampus ? '（需搭車）' : ''}`,
+                })),
     },
     {
         key: 'early',
