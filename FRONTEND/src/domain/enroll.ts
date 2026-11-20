@@ -86,3 +86,12 @@ export const STATUS_VIEW: Record<RowStatus, { label: string; note?: string; tone
 };
 
 export const rowStatus = (outcome: CourseOutcome | 'unknown' | null): RowStatus => outcome ?? 'unsent';
+
+/** Seats still open; `taken` includes pre-enrolled students, so it can exceed capacity. */
+export const seatsLeft = (c: Pick<EnrollCourseStatus, 'capacity' | 'taken'>) => Math.max(0, c.capacity - c.taken);
+
+const HOLDS_SEAT: ReadonlySet<RowStatus> = new Set(['enrolled', 'already_enrolled']);
+
+/** A first-come course with no seat left that this student does not already hold; shown before submitting, the server still decides. */
+export const isFullForMe = (c: Pick<EnrollCourseStatus, 'strategy' | 'capacity' | 'taken'>, outcome: CourseOutcome | 'unknown' | null) =>
+  c.strategy === 'fcfs' && c.taken >= c.capacity && !HOLDS_SEAT.has(rowStatus(outcome));

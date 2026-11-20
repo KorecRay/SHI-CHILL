@@ -23,6 +23,11 @@ coverage/
 !.env.production
 *.pem
 *.key
+BACKEND/change_enroll_state.bat
+
+# Local scratch & caches
+.wrangler/
+work/
 
 # Editor & Tools
 .vscode/*

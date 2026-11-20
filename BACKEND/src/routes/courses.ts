@@ -23,7 +23,6 @@ const RAW_LABELS: [column: string, label: string][] = [
     ['gender_limit', '限性別'],
     ['time_location', '地點時間'],
     ['limit_count', '限修人數'],
-    ['enrolled_count', '選修人數'],
     ['authorize_count', '授權碼人數'],
     ['restrictions', '限修條件'],
     ['remarks', '備註'],

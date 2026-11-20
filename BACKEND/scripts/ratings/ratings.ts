@@ -94,7 +94,7 @@ export function ratingsTableDdl(table: string, coursesTable: string): string {
 );`;
 }
 
-function fnv1a32(input: string): number {
+export function fnv1a32(input: string): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);
@@ -103,7 +103,7 @@ function fnv1a32(input: string): number {
   return hash >>> 0;
 }
 
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) | 0;

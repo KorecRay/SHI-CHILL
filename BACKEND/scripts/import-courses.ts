@@ -6,13 +6,16 @@ import { fileURLToPath } from 'node:url';
 import { parseTimeLocation } from '../../FRONTEND/src/domain/timeLocation.ts';
 import { resolveLocation } from '../../FRONTEND/src/domain/campusGis.ts';
 import { courseTables, parseSemester } from '../src/semesters.ts';
+import { preenrollTableDdl } from './preenroll/preenroll.ts';
 import { RATING_AXES, ratingsTableDdl } from './ratings/ratings.ts';
 
 const USAGE =
-  'usage: npm run import-courses -- <semester> <path/to/courses.sql> <path/to/course_ratings.sql> [--local|--remote]';
-const [semesterArg, sourceArg, ratingsArg, target = '--local'] = process.argv.slice(2);
+  'usage: npm run import-courses -- <semester> <path/to/courses.sql> <path/to/course_ratings.sql> <path/to/course_preenroll.sql> [--local|--remote]';
+const [semesterArg, sourceArg, ratingsArg, preenrollArg, target = '--local'] = process.argv.slice(2);
 const semester = parseSemester(semesterArg);
-if (!semester || !sourceArg || !ratingsArg || !['--local', '--remote'].includes(target)) throw new Error(USAGE);
+if (!semester || !sourceArg || !ratingsArg || !preenrollArg || !['--local', '--remote'].includes(target)) {
+  throw new Error(USAGE);
+}
 
 const COLUMNS = [
   'serial_no', 'course_code', 'dept_code', 'department', 'course_group', 'grade', 'class_name',
@@ -21,14 +24,19 @@ const COLUMNS = [
   'restrictions', 'remarks',
 ] as const;
 const RATING_COLUMNS = ['serial_no', ...RATING_AXES] as const;
+const PREENROLL_COLUMNS = ['serial_no', 'pre_enrolled'] as const;
 const ROWS_PER_INSERT = 50;
 
 const source = new DatabaseSync(':memory:');
 source.exec('PRAGMA foreign_keys = ON;');
 source.exec(readFileSync(resolve(sourceArg), 'utf8'));
 source.exec(readFileSync(resolve(ratingsArg), 'utf8'));
+source.exec(readFileSync(resolve(preenrollArg), 'utf8'));
 const rows = source.prepare(`SELECT ${COLUMNS.join(', ')} FROM courses ORDER BY serial_no`).all() as Record<string, unknown>[];
 const ratingRows = source.prepare(`SELECT ${RATING_COLUMNS.join(', ')} FROM course_ratings`).all() as Record<string, unknown>[];
+const preenrollRows = source
+  .prepare(`SELECT ${PREENROLL_COLUMNS.join(', ')} FROM course_preenroll`)
+  .all() as Record<string, unknown>[];
 
 const lit = (v: unknown): string => {
   if (v === null || v === undefined) return 'NULL';
@@ -80,6 +88,7 @@ const slotRows = rows.flatMap((r) =>
 const sql = [
   `DROP VIEW IF EXISTS ${t.view};`,
   `DROP TABLE IF EXISTS ${t.ratings};`,
+  `DROP TABLE IF EXISTS ${t.preenroll};`,
   `DROP TABLE IF EXISTS ${t.slots};`,
   `DROP TABLE IF EXISTS ${t.courses};`,
   `CREATE TABLE ${t.courses} (
@@ -107,6 +116,7 @@ const sql = [
   `CREATE INDEX idx_${t.slots}_building ON ${t.slots}(building_id);`,
   `CREATE INDEX idx_${t.slots}_building_name ON ${t.slots}(building_name);`,
   ratingsTableDdl(t.ratings, t.courses),
+  preenrollTableDdl(t.preenroll, t.courses),
   `CREATE VIEW ${t.view} AS
 SELECT c.*,
   -- Keep in sync with categorizeCourse in scripts/ratings/ratings.ts.
@@ -118,23 +128,26 @@ SELECT c.*,
     ELSE '選修'
   END AS category,
   r.difficulty, r.homework, r.exam_project, r.gain,
+  COALESCE(p.pre_enrolled, 0) AS pre_enrolled,
   (
     SELECT GROUP_CONCAT(DISTINCT s.building_name)
     FROM ${t.slots} s
     WHERE s.serial_no = c.serial_no AND s.building_name IS NOT NULL
   ) AS building_names
 FROM ${t.courses} c
-LEFT JOIN ${t.ratings} r ON r.serial_no = c.serial_no;`,
+LEFT JOIN ${t.ratings} r ON r.serial_no = c.serial_no
+LEFT JOIN ${t.preenroll} p ON p.serial_no = c.serial_no;`,
   ...inserts(t.courses, COLUMNS, rows.map((r) => COLUMNS.map((c) => r[c]))),
   ...inserts(t.slots, slotCols, slotRows),
   ...inserts(t.ratings, RATING_COLUMNS, ratingRows.map((r) => RATING_COLUMNS.map((c) => r[c]))),
+  ...inserts(t.preenroll, PREENROLL_COLUMNS, preenrollRows.map((r) => PREENROLL_COLUMNS.map((c) => r[c]))),
 ].join('\n\n');
 
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outFile = join(backendDir, '.generated', `${t.courses}.sql`);
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, sql);
-console.log(`${semester}: ${rows.length} courses, ${slotRows.length} slots, ${ratingRows.length} ratings -> ${outFile}`);
+console.log(`${semester}: ${rows.length} courses, ${slotRows.length} slots, ${ratingRows.length} ratings, ${preenrollRows.length} pre-enrolled -> ${outFile}`);
 
 execFileSync('npx', ['wrangler', 'd1', 'execute', 'shichill-courses', target, `--file=${outFile}`, '--yes'], {
   cwd: backendDir,

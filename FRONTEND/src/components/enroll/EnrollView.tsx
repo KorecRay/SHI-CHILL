@@ -5,7 +5,9 @@ import {
   PHASE_VIEW,
   STATUS_VIEW,
   STRATEGY_LABEL,
+  isFullForMe,
   rowStatus,
+  seatsLeft,
   type EnrollCourseStatus,
   type EnrollPhase,
   type EnrollResult,
@@ -38,10 +40,19 @@ function PhaseBanner({ phase }: { phase: EnrollPhase }) {
   );
 }
 
-function quota(c: EnrollCourseStatus) {
-  if (c.strategy === 'lottery') return '不限';
-  if (c.strategy === 'fcfs') return `${c.taken} / ${c.capacity}`;
-  return '—';
+function Quota({ c, outcome }: { c: EnrollCourseStatus; outcome: EnrollCourseStatus['outcome'] }) {
+  if (c.strategy === 'lottery') return <span>名額 不限</span>;
+  if (c.strategy !== 'fcfs') return <span>名額 —</span>;
+  return (
+    <span>
+      名額 {c.taken} / {c.capacity}
+      {isFullForMe(c, outcome) ? (
+        <span className="ml-1.5 font-medium text-rose-600 dark:text-rose-400">已滿</span>
+      ) : (
+        <span className="ml-1.5 text-[11px]">剩 {seatsLeft(c)}</span>
+      )}
+    </span>
+  );
 }
 
 function CourseRows({ courses, results }: { courses: EnrollCourseStatus[]; results: Record<string, EnrollResult> }) {
@@ -55,7 +66,8 @@ function CourseRows({ courses, results }: { courses: EnrollCourseStatus[]; resul
         {courses.map((c) => {
           const course = byId[c.courseId];
           const result = results[c.courseId];
-          const status = STATUS_VIEW[rowStatus(result?.outcome ?? c.outcome)];
+          const outcome = result?.outcome ?? c.outcome;
+          const status = STATUS_VIEW[rowStatus(outcome)];
           return (
             <li key={c.courseId} data-testid="enroll-row" className="flex items-center gap-3 px-4 py-2.5">
               <div className="min-w-0 flex-1">
@@ -63,7 +75,7 @@ function CourseRows({ courses, results }: { courses: EnrollCourseStatus[]; resul
                 <div className={`mt-0.5 flex flex-wrap gap-x-3 text-xs tabular-nums ${MUTED}`}>
                   <span>{course?.code ?? c.courseId}</span>
                   <span>{c.strategy ? STRATEGY_LABEL[c.strategy] : '—'}</span>
-                  <span>名額 {quota(c)}</span>
+                  <Quota c={c} outcome={outcome} />
                 </div>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-0.5">

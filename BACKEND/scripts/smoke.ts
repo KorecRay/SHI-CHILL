@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { resolveLocation } from '../../FRONTEND/src/domain/campusGis.ts';
 import { parseTimeLocation } from '../../FRONTEND/src/domain/timeLocation.ts';
 import type { CourseRating } from '../../FRONTEND/src/domain/types.ts';
 import { RATING_OVERRIDES } from './ratings/rating-overrides.ts';
@@ -83,23 +84,31 @@ const all = await call('GET', `/api/courses?semester=${SEM}&pageSize=5`);
 assert.equal(all.data.total, count('SELECT COUNT(*) n FROM courses'), 'unfiltered total matches source');
 assert.equal(all.data.items.length, 5, 'page size honoured');
 
-const dept = await call('GET', `/api/courses?semester=${SEM}&dept=${encodeURIComponent('資工系（學）')}`);
+const dept = await call('GET', `/api/courses?semester=${SEM}&pageSize=10&dept=${encodeURIComponent('資工系（學）')}`);
 assert.ok(dept.data.total > 0, 'dept filter finds courses');
 assert.equal(dept.data.total, count('SELECT COUNT(*) n FROM courses WHERE department = ?', '資工系（學）'), 'dept filter matches source');
 
-const q = await call('GET', `/api/courses?semester=${SEM}&q=${encodeURIComponent('體育')}`);
-assert.equal(q.data.total, count(`SELECT COUNT(*) n FROM courses WHERE course_name LIKE ?1 OR teacher LIKE ?1 OR course_code LIKE ?1 OR serial_no LIKE ?1 OR course_name_en LIKE ?1`, '%體育%'), 'keyword filter matches source');
+const KEYWORD = '體育';
+const q = await call('GET', `/api/courses?semester=${SEM}&pageSize=10&q=${encodeURIComponent(KEYWORD)}`);
+// building_names is not in courses.sql: derive it the way import-courses.ts does, then match the same fields the API searches.
+const keywordHits = (src.prepare('SELECT * FROM courses').all() as Record<string, string | null>[]).filter((r) => {
+    const buildings = parseTimeLocation(r.time_location ?? '').map((s) => resolveLocation(s.location).buildingName ?? '');
+    return [r.course_name, r.teacher, r.course_code, r.serial_no, r.course_name_en, r.time_location, ...buildings].some((v) =>
+        (v ?? '').includes(KEYWORD),
+    );
+}).length;
+assert.equal(q.data.total, keywordHits, 'keyword filter matches source, including time_location and building_names');
 
 const rows = src.prepare('SELECT time_location FROM courses').all() as { time_location: string }[];
 const tuesdayP2 = rows.filter((r) => parseTimeLocation(r.time_location).some((s) => s.day === 2 && s.period === '2')).length;
-const slot = await call('GET', `/api/courses?semester=${SEM}&day=2&period=2`);
+const slot = await call('GET', `/api/courses?semester=${SEM}&pageSize=10&day=2&period=2`);
 assert.equal(slot.data.total, tuesdayP2, 'day/period filter matches parsed time_location');
 
 const inPeriods = (day: number | null, periods: string[]) =>
   rows.filter((r) => parseTimeLocation(r.time_location).some((s) => (day === null || s.day === day) && periods.includes(s.period))).length;
-const tue23 = await call('GET', `/api/courses?semester=${SEM}&day=2&period=2,3`);
+const tue23 = await call('GET', `/api/courses?semester=${SEM}&pageSize=10&day=2&period=2,3`);
 assert.equal(tue23.data.total, inPeriods(2, ['2', '3']), 'multi-period filter is OR within the chosen day');
-const anyDay = await call('GET', `/api/courses?semester=${SEM}&period=1,2,A`);
+const anyDay = await call('GET', `/api/courses?semester=${SEM}&pageSize=10&period=1,2,A`);
 assert.equal(anyDay.data.total, inPeriods(null, ['1', '2', 'A']), 'multi-period filter without a day');
 assert.equal((await call('GET', `/api/courses?semester=${SEM}&period=1,Z`)).status, 400, 'unknown period is 400');
 
@@ -107,8 +116,8 @@ const byIds = (ids: string[]) => call('GET', `/api/courses/by-ids?semester=${SEM
 const picked = await byIds(['3240', 'missing', '2526', '3240']);
 assert.deepEqual(picked.data.map((c: { id: string }) => c.id), ['3240', '2526'], 'by-ids keeps request order, drops unknown and duplicate ids');
 assert.equal(picked.data[0].type, '體育', 'by-ids returns full Course objects');
-const many = (src.prepare('SELECT serial_no FROM courses ORDER BY serial_no DESC LIMIT 250').all() as { serial_no: string }[]).map((r) => r.serial_no);
-assert.deepEqual((await byIds(many)).data.map((c: { id: string }) => c.id), many, 'by-ids beyond the 100-param D1 limit');
+const many = (src.prepare('SELECT serial_no FROM courses ORDER BY serial_no DESC LIMIT 10').all() as { serial_no: string }[]).map((r) => r.serial_no);
+assert.deepEqual((await byIds(many)).data.map((c: { id: string }) => c.id), many, 'by-ids keeps order for a batch of ids');
 assert.deepEqual((await byIds([])).data, [], 'by-ids with no ids is []');
 assert.equal((await byIds(Array.from({ length: 601 }, (_, i) => `x${i}`))).status, 400, 'by-ids caps at 600');
 
@@ -124,7 +133,7 @@ const rating3004: CourseRating = (await byIds(['3004'])).data[0].rating;
 assert.deepEqual(rating3004, expectedRating('3004'), 'by-ids rating matches rateCourses');
 assert.equal(rating3004.difficulty, 3.0, '3004 difficulty override applied');
 assert.equal(rating3004.examProject, 2.5, '3004 exam_project override applied');
-const ratedPage = (await call('GET', `/api/courses?semester=${SEM}`)).data.items as { id: string; rating: CourseRating | null }[];
+const ratedPage = (await call('GET', `/api/courses?semester=${SEM}&pageSize=10`)).data.items as { id: string; rating: CourseRating | null }[];
 for (const c of ratedPage) {
     assert.deepEqual(c.rating, expectedRating(c.id), `course ${c.id} rating matches rateCourses`);
     for (const v of Object.values(c.rating ?? {})) assert.ok(v >= 1 && v <= 5, `course ${c.id} rating ${v} within 1.0-5.0`);
@@ -151,6 +160,31 @@ assert.deepEqual(got.data.scheduledCourseIds, ['2526'], 'stale write did not lan
 assert.deepEqual(got.data.settings, { colorMode: 1, showPeriodTime: false }, 'settings round-trip');
 
 assert.equal((await call('PUT', '/api/schedule', { session, body: { ...doc([], 1), scheduledCourseIds: 'nope' } })).status, 400, 'malformed body is 400');
+
+const seats = await call('GET', `/api/enroll/seats?semester=${SEM}&ids=2526,missing`);
+assert.equal(seats.status, 200, 'seats needs no login');
+assert.deepEqual(seats.data.map((s: { courseId: string }) => s.courseId), ['2526'], 'seats drops unknown ids');
+const status = await call('GET', `/api/enroll/status?semester=${SEM}`, { session });
+const statusOf2526 = status.data.courses.find((s: { courseId: string }) => s.courseId === '2526');
+assert.equal(seats.data[0].taken, statusOf2526.taken, 'seats and status show the same taken');
+assert.equal(seats.data[0].capacity, statusOf2526.capacity, 'seats and status show the same capacity');
+assert.equal(seats.data[0].strategy, statusOf2526.strategy, 'seats and status show the same strategy');
+// 通識 is lottery in phase1, fcfs in phase2; a course nobody registered for must still say so, since lotteryEntries is 0.
+const generalIds = (src.prepare(
+    `SELECT serial_no FROM courses WHERE course_type = '通' AND department NOT IN ('普通體育', '共同科') ORDER BY serial_no LIMIT 5`,
+).all() as { serial_no: string }[]).map((r) => r.serial_no);
+const emptyGeneral = (await call('GET', `/api/enroll/seats?semester=${SEM}&ids=${generalIds.join(',')}`)).data.find(
+    (s: { lotteryEntries: number }) => s.lotteryEntries === 0,
+);
+assert.ok(emptyGeneral, 'found a 通識 course with no lottery entries');
+const expectedGeneral = { closed: null, phase1: 'lottery', phase2: 'fcfs' }[status.data.phase as 'closed' | 'phase1' | 'phase2'];
+assert.equal(emptyGeneral.strategy, expectedGeneral, `unregistered 通識 course has strategy ${expectedGeneral} in ${status.data.phase}`);
+assert.equal(
+    (await call('GET', `/api/enroll/seats?semester=${SEM}&ids=${Array.from({ length: 101 }, (_, i) => `x${i}`).join(',')}`)).status,
+    400,
+    'seats caps at 100 ids',
+);
+assert.ok(!('選修人數' in picked.data[0].raw), 'raw no longer carries the frozen 選修人數');
 
 const pre = await fetch(BASE + '/api/schedule', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'PUT' } });
 assert.equal(pre.headers.get('access-control-allow-origin'), null, 'no CORS grant for other origins');

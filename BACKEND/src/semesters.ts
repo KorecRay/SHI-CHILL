@@ -12,6 +12,7 @@ export function courseTables(s: Semester) {
         courses: `courses_${suffix}`,
         slots: `course_slots_${suffix}`,
         ratings: `course_ratings_${suffix}`,
+        preenroll: `course_preenroll_${suffix}`,
         view: `course_view_${suffix}`,
     };
 }

@@ -12,8 +12,9 @@
         "import-courses": "tsx scripts/import-courses.ts",
         "ratings:gen": "tsx scripts/ratings/generate-ratings.ts",
         "ratings:verify": "tsx scripts/ratings/verify-ratings.ts",
+        "preenroll:gen": "tsx scripts/preenroll/generate-preenroll.ts",
         "smoke": "tsx scripts/smoke.ts",
-        "test": "tsx --test tests/**/*.test.ts",
+        "test": "tsx --test tests/**/*.test.ts scripts/**/*.test.ts",
         "enroll-load": "tsx scripts/enroll-load.ts"
     },
     "dependencies": {

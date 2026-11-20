@@ -9,12 +9,14 @@ import {
     type CourseResult,
     type EnrollPhase,
     type EnrollResponse,
+    type Strategy,
     type Submission,
 } from '../enrollment/rules';
 import type { AppEnv, Env } from '../env';
 import { courseTables, parseSemester, type Semester } from '../semesters';
 
 const D1_MAX_BOUND_PARAMS = 100;
+const MAX_SEAT_IDS = 100;
 const BUFFER_LOST = { error: '請重新送出' } as const;
 
 interface ViewRow {
@@ -23,13 +25,17 @@ interface ViewRow {
     category: string;
     department: string;
     limit_count: number | null;
+    pre_enrolled: number | null;
 }
 
 interface EnrollCourse {
     name: string;
     category: Category;
     department: string;
-    capacity: number;
+    /** limit_count: the seat count shown to students. */
+    limit: number;
+    /** Simulated students already holding a seat before enrollment opens; never above limit. */
+    preEnrolled: number;
 }
 
 /** Courses missing from course_view (or with an unknown category) are left out, so callers report them as not_found. */
@@ -42,7 +48,7 @@ async function lookupCourses(db: D1Database, semester: Semester, ids: string[]):
         chunks.map((chunk) =>
             db
                 .prepare(
-                    `SELECT serial_no, course_name, category, department, limit_count FROM ${view}
+                    `SELECT serial_no, course_name, category, department, limit_count, pre_enrolled FROM ${view}
                      WHERE serial_no IN (${chunk.map(() => '?').join(', ')})`,
                 )
                 .bind(...chunk),
@@ -56,10 +62,45 @@ async function lookupCourses(db: D1Database, semester: Semester, ids: string[]):
             name: row.course_name,
             category,
             department: row.department,
-            capacity: Number(row.limit_count) || 0,
+            limit: Number(row.limit_count) || 0,
+            preEnrolled: Number(row.pre_enrolled) || 0,
         });
     }
     return courses;
+}
+
+interface LiveSeat {
+    courseId: string;
+    strategy: Strategy | null;
+    /** limit_count. */
+    capacity: number;
+    /** fcfs (and closed): pre-enrolled + seats taken; lottery: entries registered, since entries are not seats. */
+    taken: number;
+    lotteryEntries: number;
+}
+
+/** The one place the shown seat count is computed; courses missing from the view are left out. Throws if the DO fails. */
+async function liveSeats(
+    env: Env,
+    semester: Semester,
+    ids: string[],
+): Promise<{ phase: EnrollPhase; rows: Map<string, EnrollCourse>; seats: Map<string, LiveSeat> }> {
+    const rows = await lookupCourses(env.COURSES_DB, semester, ids);
+    const enrollment = env.ENROLLMENT_DO.getByName(semester);
+    const [phase, counts] = await Promise.all([enrollment.getPhase(), enrollment.getSeats([...rows.keys()])]);
+    const seats = new Map<string, LiveSeat>();
+    for (const { courseId, seats: taken, lotteryEntries } of counts) {
+        const row = rows.get(courseId)!;
+        const strategy = strategyFor(phase, row.category);
+        seats.set(courseId, {
+            courseId,
+            strategy,
+            capacity: row.limit,
+            taken: strategy === 'lottery' ? lotteryEntries : row.preEnrolled + taken,
+            lotteryEntries,
+        });
+    }
+    return { phase, rows, seats };
 }
 
 /** The course list always comes from the saved schedule, never from the request body. */
@@ -81,32 +122,48 @@ export const enrollRoutes = new Hono<AppEnv>()
     .get('/enroll/status', requireUser, async (c) => {
         const semester = parseSemester(c.req.query('semester'));
         if (!semester) return c.json({ error: '不支援的學期' }, 400);
-        const ids = await savedCourseIds(c.env, c.get('userId'), semester);
-        const rows = await lookupCourses(c.env.COURSES_DB, semester, ids);
+        const userId = c.get('userId');
+        const ids = await savedCourseIds(c.env, userId, semester);
 
-        let status;
+        let live, status;
         try {
-            status = await c.env.ENROLLMENT_DO.getByName(semester).getStatus(c.get('userId'), [...rows.keys()]);
+            live = await liveSeats(c.env, semester, ids);
+            status = await c.env.ENROLLMENT_DO.getByName(semester).getStatus(userId, [...live.rows.keys()]);
         } catch (e) {
             console.error('EnrollmentDO.getStatus failed', e);
             return c.json(BUFFER_LOST, 503);
         }
-        const byId = new Map(status.courses.map((s) => [s.courseId, s]));
+        const outcomes = new Map(status.courses.map((s) => [s.courseId, s.outcome]));
         return c.json({
-            phase: status.phase,
+            phase: live.phase,
             courses: ids.map((courseId) => {
-                const row = rows.get(courseId);
-                if (!row) return { courseId, strategy: null, capacity: 0, taken: 0, outcome: 'not_found' as const };
-                const s = byId.get(courseId);
-                return {
-                    courseId,
-                    strategy: strategyFor(status.phase, row.category),
-                    capacity: row.capacity,
-                    taken: s?.taken ?? 0,
-                    outcome: s?.outcome ?? null,
-                };
+                const seat = live.seats.get(courseId);
+                if (!seat) return { courseId, strategy: null, capacity: 0, taken: 0, outcome: 'not_found' as const };
+                const { strategy, capacity, taken } = seat;
+                return { courseId, strategy, capacity, taken, outcome: outcomes.get(courseId) ?? null };
             }),
         });
+    })
+    .get('/enroll/seats', async (c) => {
+        const semester = parseSemester(c.req.query('semester'));
+        if (!semester) return c.json({ error: '不支援的學期' }, 400);
+        const ids = [...new Set((c.req.query('ids') ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
+        if (ids.length > MAX_SEAT_IDS) return c.json({ error: `一次最多查詢 ${MAX_SEAT_IDS} 門課` }, 400);
+        if (ids.length === 0) return c.json([]);
+
+        let live;
+        try {
+            live = await liveSeats(c.env, semester, ids);
+        } catch (e) {
+            console.error('EnrollmentDO.getSeats failed', e);
+            return c.json(BUFFER_LOST, 503);
+        }
+        return c.json(
+            ids.flatMap((id) => {
+                const s = live.seats.get(id);
+                return s ? [s] : [];
+            }),
+        );
     })
     .post('/enroll', requireUser, async (c) => {
         const ts = Date.now();
@@ -131,7 +188,10 @@ export const enrollRoutes = new Hono<AppEnv>()
             ts,
             courses: ids.flatMap((id) => {
                 const row = rows.get(id);
-                return row ? [{ courseId: id, ...row }] : [];
+                if (!row) return [];
+                const { name, category, department, limit, preEnrolled } = row;
+                // The DO only ever sees the seats still open to the simulation.
+                return [{ courseId: id, name, category, department, capacity: Math.max(0, limit - preEnrolled) }];
             }),
         };
 

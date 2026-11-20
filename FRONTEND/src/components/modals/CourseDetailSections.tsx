@@ -71,24 +71,51 @@ export function Schedule({ course }: { course: Course }) {
   );
 }
 
-export function Enrollment({ enrolled, limit, authCodes }: { enrolled: number; limit: number; authCodes?: number }) {
-  const pct = limit > 0 ? Math.min(100, (enrolled / limit) * 100) : 0;
-  const full = limit > 0 && enrolled >= limit;
+/** Live seat count: `null` before the first answer arrives, `'unavailable'` when the server could not give one. */
+export type SeatView = { kind: 'fcfs'; taken: number; capacity: number } | { kind: 'lottery'; entries: number } | 'unavailable' | null;
+
+/** `limit` (the catalogue's 限修人數) only fills the capacity before the first live answer. */
+export function Enrollment({ seats, limit, authCodes }: { seats: SeatView; limit?: number; authCodes?: number }) {
+  if (seats === 'unavailable') {
+    return <div className={`${surface} px-3 py-3 text-sm ${muted}`}>名額暫時無法取得</div>;
+  }
+  const authLine = authCodes !== undefined && authCodes > 0 && <div className={`mt-2 text-xs tabular-nums ${muted}`}>授權碼 {authCodes} 個</div>;
+  if (seats?.kind === 'lottery') {
+    return (
+      <div className={`${surface} px-3 py-3`}>
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="tabular-nums">
+            <span className={`text-sm ${muted}`}>已登記 </span>
+            <span className="text-xl font-semibold">{seats.entries}</span>
+            <span className={`text-sm ${muted}`}> 人</span>
+          </div>
+          <span className={`text-xs ${muted}`}>抽籤</span>
+        </div>
+        {authLine}
+      </div>
+    );
+  }
+  const taken = seats?.taken;
+  const capacity = seats ? seats.capacity : limit;
+  const pct = taken !== undefined && capacity ? Math.min(100, (taken / capacity) * 100) : 0;
+  const full = taken !== undefined && capacity !== undefined && taken >= capacity;
   return (
     <div className={`${surface} px-3 py-3`}>
       <div className="flex items-baseline justify-between gap-2">
         <div className="tabular-nums">
-          <span className="text-xl font-semibold">{enrolled}</span>
-          <span className={`text-sm ${muted}`}> / {limit} 人</span>
+          <span className="text-xl font-semibold">{taken ?? '—'}</span>
+          <span className={`text-sm ${muted}`}> / {capacity ?? '—'} 人</span>
         </div>
-        <span className={`text-xs ${full ? 'font-medium text-amber-600 dark:text-amber-400' : muted}`}>
-          {full ? '已額滿' : `剩 ${Math.max(0, limit - enrolled)} 名額`}
-        </span>
+        {taken !== undefined && capacity !== undefined && (
+          <span className={`text-xs ${full ? 'font-medium text-amber-600 dark:text-amber-400' : muted}`}>
+            {full ? '已額滿' : `剩 ${capacity - taken} 名額`}
+          </span>
+        )}
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10">
         <div className={`h-full rounded-full ${full ? 'bg-amber-500' : 'bg-blue-500'}`} style={{ width: `${pct}%` }} />
       </div>
-      {authCodes !== undefined && authCodes > 0 && <div className={`mt-2 text-xs tabular-nums ${muted}`}>授權碼 {authCodes} 個</div>}
+      {authLine}
     </div>
   );
 }

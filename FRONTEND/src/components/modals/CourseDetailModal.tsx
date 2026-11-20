@@ -1,10 +1,13 @@
+import { useEffect, useState } from 'react';
+import { getLiveSeats, isLotterySeats, poll } from '../../api/enroll';
 import { classify } from '../../domain/credits';
 import type { Course } from '../../domain/types';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useScheduleStore } from '../../stores/scheduleStore';
 import { Badge, CategoryBadge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { Enrollment, FactGrid, KeyFacts, Notes, RatingBars, Schedule, Section } from './CourseDetailSections';
+import { SpinnerIcon } from '../ui/icons';
+import { Enrollment, FactGrid, KeyFacts, Notes, RatingBars, Schedule, Section, type SeatView } from './CourseDetailSections';
 import { Modal } from './Modal';
 
 // raw fields that get their own place in the layout; everything else lands in 其他資訊.
@@ -24,14 +27,13 @@ const splitNotes = (v: unknown) =>
 
 function details(course: Course) {
   const raw = course.raw ?? {};
-  const enrolled = count(raw['選修人數']);
-  const limit = count(raw['限修人數']);
   return {
     englishName: text(raw['英文名稱']),
     deptCode: text(raw['系所代碼']) || undefined,
     span: SPAN_LABEL[text(raw['全／半'])],
     englishTaught: text(raw['全英語']) === '是',
-    enrollment: enrolled !== undefined && limit !== undefined ? { enrolled, limit, authCodes: count(raw['授權碼人數']) } : null,
+    limit: count(raw['限修人數']),
+    authCodes: count(raw['授權碼人數']),
     notes: [...splitNotes(raw['限修條件']), ...splitNotes(raw['備註'])],
     other: [
       ['課號', course.code] as [string, string],
@@ -42,11 +44,37 @@ function details(course: Course) {
   };
 }
 
+/** Live seats for one course, refreshed while the modal is open; a late answer for a previous course is dropped by stop(). */
+function useLiveSeats(semester: string, courseId: string) {
+  const [state, setState] = useState<{ seats: SeatView; loading: boolean }>({ seats: null, loading: true });
+  useEffect(() => {
+    setState({ seats: null, loading: true });
+    return poll(
+      () => {
+        setState((s) => ({ ...s, loading: true }));
+        return getLiveSeats(semester, [courseId]);
+      },
+      (r) => {
+        const live = r.ok ? r.data.find((x) => x.courseId === courseId) : undefined;
+        const seats: SeatView = !live
+          ? 'unavailable'
+          : isLotterySeats(live)
+            ? { kind: 'lottery', entries: live.lotteryEntries }
+            : { kind: 'fcfs', taken: live.taken, capacity: live.capacity };
+        setState({ seats, loading: false });
+      },
+    );
+  }, [semester, courseId]);
+  return state;
+}
+
 export function CourseDetailModal({ courseId, onClose }: { courseId: string; onClose: () => void }) {
   const course = useCatalogStore((s) => s.courseById[courseId]);
   const majorDept = useScheduleStore((s) => s.majorDept);
   const scheduled = useScheduleStore((s) => s.scheduledIds.includes(courseId));
   const held = useScheduleStore((s) => s.holdingIds.includes(courseId));
+  const semester = useScheduleStore((s) => s.semester);
+  const live = useLiveSeats(semester, courseId);
   const { schedule, hold, unschedule, remove } = useScheduleStore.getState();
 
   if (!course) {
@@ -102,11 +130,12 @@ export function CourseDetailModal({ courseId, onClose }: { courseId: string; onC
         <Schedule course={course} />
       </Section>
 
-      {d.enrollment && (
-        <Section title="修課人數">
-          <Enrollment {...d.enrollment} />
-        </Section>
-      )}
+      <Section
+        title="修課人數"
+        aside={live.loading && <SpinnerIcon aria-label="更新中" className="animate-spin text-[13px] text-slate-500 dark:text-neutral-400" />}
+      >
+        <Enrollment seats={live.seats} limit={d.limit} authCodes={d.authCodes} />
+      </Section>
 
       {d.notes.length > 0 && (
         <Section title="修課須知">

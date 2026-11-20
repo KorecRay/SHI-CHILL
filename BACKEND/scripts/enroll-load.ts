@@ -34,6 +34,7 @@ interface PickedCourse {
   department: string;
   category: string;
   limit_count: number;
+  pre_enrolled: number;
 }
 
 function setUp(): { users: { id: string; token: string; majorDept: string }[]; courses: Record<string, PickedCourse> } {
@@ -43,10 +44,11 @@ function setUp(): { users: { id: string; token: string; majorDept: string }[]; c
   wrangler('d1', 'execute', 'shichill-courses', `--file=${COURSES_SQL}`, '--yes');
 
   const pick = (where: string, order = 'serial_no') =>
-    query<PickedCourse>('shichill-courses', `SELECT serial_no, department, category, limit_count FROM course_view_115_1 WHERE ${where} ORDER BY ${order} LIMIT 1`)[0];
+    query<PickedCourse>('shichill-courses', `SELECT serial_no, department, category, limit_count, pre_enrolled FROM course_view_115_1 WHERE ${where} ORDER BY ${order} LIMIT 1`)[0];
   const courses = {
-    hot: pick(`category = '必修' AND limit_count = 60`),
-    elective: pick(`category = '選修' AND limit_count > 0`, 'limit_count DESC, serial_no'),
+    // Needs seats left after pre-enrolment, or the oversell check has nothing to check.
+    hot: pick(`category = '必修' AND limit_count <= 60 AND pre_enrolled < limit_count`, 'limit_count DESC, serial_no'),
+    elective: pick(`category = '選修' AND pre_enrolled < limit_count`, 'limit_count DESC, serial_no'),
     genEd: pick(`category = '通識'`),
     pe: pick(`category = '體育'`),
   };
@@ -130,7 +132,10 @@ const enrollAll = (users: { token: string }[]) =>
 const { users, courses } = setUp();
 const ids = Object.values(courses).map((c) => c.serial_no);
 const hot = courses.hot!;
-console.log(`${USERS} users; hot ${hot.serial_no} (cap ${hot.limit_count}), elective ${courses.elective!.serial_no} (cap ${courses.elective!.limit_count}), genEd ${courses.genEd!.serial_no}, pe ${courses.pe!.serial_no}`);
+const seatsLeft = (c: PickedCourse) => Math.max(0, c.limit_count - c.pre_enrolled);
+const hotWinners = Math.min(seatsLeft(hot), USERS);
+const capLabel = (c: PickedCourse) => `limit ${c.limit_count}, pre-enrolled ${c.pre_enrolled}, left ${seatsLeft(c)}`;
+console.log(`${USERS} users; hot ${hot.serial_no} (${capLabel(hot)}), elective ${courses.elective!.serial_no} (${capLabel(courses.elective!)}), genEd ${courses.genEd!.serial_no}, pe ${courses.pe!.serial_no}`);
 
 const worker = startWorker();
 try {
@@ -168,10 +173,10 @@ try {
     }
   });
   const count = (id: string, outcome: string) => tally.get(id)?.get(outcome) ?? 0;
-  assert.equal(count(hot.serial_no, 'enrolled'), 60, 'hot course: exactly 60 enrolled');
-  assert.equal(count(hot.serial_no, 'full'), USERS - 60, `hot course: ${USERS - 60} full`);
+  assert.equal(count(hot.serial_no, 'enrolled'), hotWinners, `hot course: exactly ${hotWinners} enrolled (limit - pre-enrolled)`);
+  assert.equal(count(hot.serial_no, 'full'), USERS - hotWinners, `hot course: ${USERS - hotWinners} full`);
   for (const c of [courses.hot!, courses.elective!]) {
-    assert.ok(count(c.serial_no, 'enrolled') <= c.limit_count, `${c.serial_no} not oversold`);
+    assert.ok(count(c.serial_no, 'enrolled') <= seatsLeft(c), `${c.serial_no} not oversold past limit - pre-enrolled`);
     assert.equal(count(c.serial_no, 'enrolled') + count(c.serial_no, 'full'), USERS, `${c.serial_no} answered for everyone`);
   }
   for (const c of [courses.genEd!, courses.pe!]) assert.equal(count(c.serial_no, 'lottery_registered'), USERS, `${c.serial_no} lottery for everyone`);
@@ -180,7 +185,9 @@ try {
   assert.equal(status.status, 200, 'status answers');
   const takenOf = (st: typeof status) => Object.fromEntries((st.data.courses as { courseId: string; taken: number }[]).map((c) => [c.courseId, c.taken]));
   const takenBefore = takenOf(status);
-  assert.equal(takenBefore[hot.serial_no], 60, 'status: hot course taken = 60');
+  assert.equal(takenBefore[hot.serial_no], hot.pre_enrolled + hotWinners, 'status: hot course taken = pre-enrolled + enrolled');
+  const hotStatus = (status.data.courses as { courseId: string; capacity: number }[]).find((c) => c.courseId === hot.serial_no);
+  assert.equal(hotStatus?.capacity, hot.limit_count, 'status: hot course capacity = limit_count');
 
   const latencies = first.map((r) => r.ms);
   console.log('first round:', Object.fromEntries([...tally].map(([id, t]) => [id, Object.fromEntries(t)])));

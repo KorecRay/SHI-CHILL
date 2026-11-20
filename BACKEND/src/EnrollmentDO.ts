@@ -25,9 +25,15 @@ type LedgerRow = {
     taken_general: number;
     my_seat: Pool | null;
     my_lottery: number;
-    lottery_count: number;
     my_full: number;
 };
+
+export interface CourseSeats {
+    courseId: string;
+    /** Seats taken in this DO (pre-enrolled students are not here). */
+    seats: number;
+    lotteryEntries: number;
+}
 
 /**
  * One instance per semester (name = semester). Every submission of that semester queues here, is ordered by the
@@ -95,17 +101,21 @@ export class EnrollmentDO extends DurableObject<Env> {
         });
     }
 
+    /** Live counts per course; courses nobody has submitted yet count 0. No user involved, so it is public data. */
+    getSeats(courseIds: string[]): CourseSeats[] {
+        return courseIds.map((courseId) => this.seatCounts(courseId));
+    }
+
     getStatus(userId: string, courseIds: string[]): EnrollStatus {
         const phase = this.getPhase();
         return {
             phase,
             courses: courseIds.map((courseId) => {
+                const { seats, lotteryEntries } = this.seatCounts(courseId);
                 const row = this.ledgerRow(courseId, userId);
                 if (!row) return { courseId, taken: 0, outcome: null };
                 const category = parseCategory(row.category);
-                const seatCount = row.taken_reserved + row.taken_general;
-                const lottery =
-                    phase !== 'closed' && category ? strategyFor(phase, category) === 'lottery' : seatCount === 0;
+                const lottery = phase !== 'closed' && category ? strategyFor(phase, category) === 'lottery' : seats === 0;
                 const outcome: CourseOutcome | null = row.my_seat
                     ? 'enrolled'
                     : row.my_lottery
@@ -113,9 +123,20 @@ export class EnrollmentDO extends DurableObject<Env> {
                       : row.my_full
                         ? 'full'
                         : null;
-                return { courseId, taken: lottery ? row.lottery_count : seatCount, outcome };
+                return { courseId, taken: lottery ? lotteryEntries : seats, outcome };
             }),
         };
+    }
+
+    private seatCounts(courseId: string): CourseSeats {
+        const row = this.sql
+            .exec<{ seats: number; lottery_entries: number }>(
+                `SELECT (SELECT COUNT(*) FROM seats WHERE course_id = ?1) AS seats,
+                        (SELECT COUNT(*) FROM lottery_entries WHERE course_id = ?1) AS lottery_entries`,
+                courseId,
+            )
+            .one();
+        return { courseId, seats: row.seats, lotteryEntries: row.lottery_entries };
     }
 
     private drain(): void {
@@ -136,6 +157,9 @@ export class EnrollmentDO extends DurableObject<Env> {
     /** Synchronous end to end, so no other submission can interleave between reading and writing seats. */
     private decide(s: Submission): CourseResult[] {
         const phase = this.getPhase();
+        // allocate() reads capacity from the stored ledger, so refresh it first: every submission carries the latest
+        // seats left after pre-enrolment. Seats already taken stay; a capacity below them just leaves the course full.
+        for (const c of s.courses) this.upsertCaps(c.courseId, c.category, c.capacity, c.reservedSeats ?? 0);
         const ledgers = new Map<string, CourseLedger>();
         for (const { courseId } of s.courses) {
             const row = this.ledgerRow(courseId, s.userId);
@@ -164,7 +188,6 @@ export class EnrollmentDO extends DurableObject<Env> {
            (SELECT COUNT(*) FROM seats WHERE course_id = c.course_id AND pool = 'general')  AS taken_general,
            (SELECT pool FROM seats WHERE course_id = c.course_id AND user_id = ?1)           AS my_seat,
            EXISTS (SELECT 1 FROM lottery_entries WHERE course_id = c.course_id AND user_id = ?1) AS my_lottery,
-           (SELECT COUNT(*) FROM lottery_entries WHERE course_id = c.course_id)             AS lottery_count,
            EXISTS (SELECT 1 FROM full_marks WHERE course_id = c.course_id AND user_id = ?1)  AS my_full
          FROM course_caps c WHERE c.course_id = ?2`,
                 userId,
@@ -173,13 +196,18 @@ export class EnrollmentDO extends DurableObject<Env> {
             .toArray()[0];
     }
 
+    private upsertCaps(courseId: string, category: string, capacity: number, reserved: number): void {
+        this.sql.exec(
+            `INSERT INTO course_caps (course_id, category, capacity, reserved) VALUES (?, ?, ?, ?)
+             ON CONFLICT(course_id) DO UPDATE SET capacity = excluded.capacity, category = excluded.category, reserved = excluded.reserved`,
+            courseId, category, capacity, reserved,
+        );
+    }
+
     private write(w: Write): void {
         switch (w.kind) {
             case 'course':
-                this.sql.exec(
-                    'INSERT OR IGNORE INTO course_caps (course_id, category, capacity, reserved) VALUES (?, ?, ?, ?)',
-                    w.courseId, w.category, w.capacity, w.reservedSeats,
-                );
+                this.upsertCaps(w.courseId, w.category, w.capacity, w.reservedSeats);
                 return;
             case 'seat':
                 this.sql.exec(

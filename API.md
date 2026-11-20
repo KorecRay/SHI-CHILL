@@ -101,7 +101,9 @@ interface ScheduleDoc {
 
 `Course.rating` 的四個分數都介於 1.0 和 5.0 之間，只到小數點後一位。四項都是 5 分最好。四個分數要嘛同時都有，要嘛整個 `rating` 是 `null`，不會只缺其中一個。這些分數是模擬資料，不是真實的學生評價。分數來源是 `FRONTEND/src/data/sql/course_ratings.sql` (由 `npm run ratings:gen` 產生)，匯入課程時一起寫進 D1，每個學期一張表 (例如 `course_ratings_115_1`)。目前每門課都有評分，但前端仍要處理 `null`，mock 後端 (`dev:mock`) 也不會回傳這個欄位。
 
-`Course.raw` 可能出現的 key：`開課序號`、`英文名稱`、`系所代碼`、`組別`、`年級`、`班級`、`必／選`、`全／半`、`全英語`、`MOOCs`、`限性別`、`地點時間`、`限修人數`、`選修人數`、`授權碼人數`、`限修條件`、`備註`。數字欄位也是字串。
+`Course.raw` 可能出現的 key：`開課序號`、`英文名稱`、`系所代碼`、`組別`、`年級`、`班級`、`必／選`、`全／半`、`全英語`、`MOOCs`、`限性別`、`地點時間`、`限修人數`、`授權碼人數`、`限修條件`、`備註`。數字欄位也是字串。
+
+`raw` **不再有 `選修人數`**：那是學校選完課的舊統計，不會跟著模擬選課變動。即時的已選人數請用 [`GET /api/enroll/seats`](#get-apienrollseats)。
 
 ## 認證
 
@@ -204,7 +206,7 @@ Response `200`：
         { "day": 2, "period": "3", "location": "和平 教404" },
         { "day": 2, "period": "4", "location": "和平 教404" }
       ],
-      "raw": { "開課序號": "1005", "英文名稱": "Data Structures", "系所代碼": "EU11", "必／選": "必", "全／半": "半", "地點時間": "二 2-4 和平 教404", "限修人數": "27", "選修人數": "14", "授權碼人數": "3" },
+      "raw": { "開課序號": "1005", "英文名稱": "Data Structures", "系所代碼": "EU11", "必／選": "必", "全／半": "半", "地點時間": "二 2-4 和平 教404", "限修人數": "27", "授權碼人數": "3" },
       "rating": { "difficulty": 3.7, "homework": 2.6, "examProject": 1.9, "gain": 2.1 }
     }
   ],
@@ -357,7 +359,9 @@ Response `409` (版本衝突)：
 | `phase1` (第一階段) | 先搶先贏 (`fcfs`) | 抽籤登記 (`lottery`)，不限人數，目前只登記不開獎 |
 | `phase2` (加退選) | 先搶先贏 | 先搶先贏 |
 
-- 名額是課程的 `限修人數`。`限修人數` 為 0 或空白的課一律回 `full`。
+- 先搶的課，能搶的名額是 `限修人數 − 預先選上人數 − 模擬裡已被搶走的座位`。剩下 0 個以下就回 `full`。`限修人數` 為 0 或空白的課一律回 `full`。
+- **預先選上人數是模擬資料**，代表選課開放前就已經佔走的座位，不是真實的選課統計。它由課程資料的選上人數扣掉授權碼名額算出，滿額的課約七成會隨機釋出 5–10 個名額。數值一定介於 0 和 `限修人數` 之間，沒有資料的課當成 0。
+- 每次送出都用當下的預先選上人數重算名額。已經搶到的座位不會因為名額變少而被取消。
 - 第一階段的必修會先保留名額給本系同學，目前保留人數一律是 0。
 - 同一份課表裡每門課各自判定，某門額滿不影響其他門。部分成功是正常結果。
 - 同一個人重送同一門課不會多佔座位，只會拿到 `already_enrolled` 或 `already_registered`。所以送出失敗時可以放心重送。
@@ -409,11 +413,38 @@ Response `200`：
 |---|---|
 | `courses` | 順序與已存課表的 `scheduledCourseIds` 相同。課表是空的時候是 `[]` |
 | `strategy` | 依目前階段和課程分類決定，`closed` 時是 `null` |
-| `capacity` | 課程的 `限修人數` |
-| `taken` | 先搶的課是已佔座位數，抽籤的課是登記人數 |
+| `capacity` | 課程的 `限修人數`，也就是畫面上「已選 / 名額」的分母 |
+| `taken` | 與 [`GET /api/enroll/seats`](#get-apienrollseats) 同一個數字。先搶的課 (以及 `closed` 時) 是 `預先選上人數 + 模擬裡已被搶走的座位`，所以一開放就可能接近 `capacity`。抽籤的課只算抽籤登記人數，不加預先選上人數 |
 | `outcome` | 我在這門課的結果 (`enrolled`、`lottery_registered` 等)。還沒送出過是 `null`。課號找不到時是 `not_found`，此時 `capacity`、`taken` 都是 0 |
 
 錯誤：`400 不支援的學期`、`401`、`503 請重新送出`。
+
+### GET /api/enroll/seats
+
+**不需要登入**。查一批課的即時名額，給排課畫面的課程資訊用。數字和 `GET /api/enroll/status` 由同一個函式算出，兩邊一定相同。
+
+Query：`semester` (必填)、`ids` (逗號分隔的開課序號，最多 100 個，重複的會合併)。
+
+Response `200`：
+
+```json
+[
+  { "courseId": "0308", "capacity": 60, "taken": 60, "lotteryEntries": 0, "strategy": "fcfs" },
+  { "courseId": "0001", "capacity": 50, "taken": 1, "lotteryEntries": 1, "strategy": "lottery" }
+]
+```
+
+| 欄位 | 說明 |
+|---|---|
+| (陣列) | 順序同 `ids`。課程資料裡找不到的課號直接略過，不會出現。`ids` 為空時是 `[]` |
+| `capacity` | `限修人數` |
+| `taken` | 同 status 的 `taken`：先搶的課 (以及 `closed` 時) 是 `預先選上人數 + 模擬裡已被搶走的座位`；目前階段抽籤的課是抽籤登記人數 |
+| `lotteryEntries` | 抽籤登記人數，任何階段都會回 |
+| `strategy` | 同 status 的 `strategy`：依目前階段和課程分類決定，`closed` 時是 `null`。前端看這個欄位判斷是不是抽籤課 (沒人登記的抽籤課 `lotteryEntries` 也是 0)，抽籤課請顯示「已登記 N 人」而不是剩餘名額 |
+
+錯誤：`400 不支援的學期`、`400 一次最多查詢 100 門課`、`503 請重新送出`。
+
+數字直接來自選課的 Durable Object，不會寫回 D1，所以每次呼叫都是當下的值。
 
 ### POST /api/enroll
 
@@ -475,6 +506,7 @@ curl -X PUT https://shi-chill.kr0912.workers.dev/api/admin/enroll/phase   -H "Au
 | `api/schedule.ts` 的 `getSchedule(semester)` | `GET /api/schedule` |
 | `api/schedule.ts` 的 `putSchedule(input, baseVersion)` | `PUT /api/schedule`，`409` 時回傳 `{ ok: false, current }` 而不是丟錯 |
 | `api/enroll.ts` 的 `getEnrollStatus`、`submitEnroll` | `GET /api/enroll/status`、`POST /api/enroll` |
+| `api/enroll.ts` 的 `getLiveSeats(semester, ids)` (FE 接上中) | `GET /api/enroll/seats` |
 
 後端回應在 `api/parse.ts` 解析成前端型別，欄位缺漏或型別不符時用預設值，不會讓畫面壞掉。改動任何路由的回應形狀時，這裡要一起改。
 
