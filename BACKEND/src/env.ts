@@ -7,6 +7,7 @@ export interface Env {
     USER_DO: DurableObjectNamespace<UserDO>;
     ENROLLMENT_DO: DurableObjectNamespace<EnrollmentDO>;
     AUTH_RATE_LIMITER: RateLimit;
+    ASSETS: Fetcher;
     ADMIN_TOKEN?: string;
 }
 

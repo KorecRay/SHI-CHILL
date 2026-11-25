@@ -27,6 +27,18 @@ app.route('/api/curriculum', curriculumRoutes);
 app.route('/api/credits', creditRoutes);
 app.route('/api', enrollRoutes);
 
+/**
+ * Hashed build files. The SPA fallback answers a missing path with index.html, so a tab opened before a deploy
+ * would import HTML as a module (and /assets/* is cached for a year). A stale name must be a plain 404 instead.
+ */
+app.get('/assets/*', async (c) => {
+    const res = await c.env.ASSETS.fetch(c.req.raw);
+    if (res.headers.get('content-type')?.startsWith('text/html')) {
+        return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
+    }
+    return res;
+});
+
 app.notFound((c) => c.json({ error: '找不到路由' }, 404));
 app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();

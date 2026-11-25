@@ -59,7 +59,7 @@ function useLiveSeats(semester: string, courseId: string) {
         const seats: SeatView = !live
           ? 'unavailable'
           : isLotterySeats(live)
-            ? { kind: 'lottery', entries: live.lotteryEntries }
+            ? { kind: 'lottery', entries: live.lotteryEntries, capacity: live.capacity }
             : { kind: 'fcfs', taken: live.taken, capacity: live.capacity };
         setState({ seats, loading: false });
       },
