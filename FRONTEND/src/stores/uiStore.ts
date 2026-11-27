@@ -9,7 +9,7 @@ export type ModalState =
 
 export type Drawer = 'left' | 'right' | null;
 
-export const CENTER_VIEWS = ['plan', 'enroll', 'credits'] as const;
+export const CENTER_VIEWS = ['plan', 'enroll', 'credits', 'results'] as const;
 export type CenterView = (typeof CENTER_VIEWS)[number];
 
 interface UiState {

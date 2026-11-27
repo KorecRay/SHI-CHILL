@@ -18,12 +18,13 @@ export function TimetableToolbar() {
 
     const viewSwitch = (
         <SegmentedControl
-            className="w-40 shrink-0"
-            ariaLabel="排課、選課或學分"
+            className="w-52 shrink-0"
+            ariaLabel="排課、選課、學分或結果"
             options={[
                 { key: 'plan', label: '排課' },
                 { key: 'enroll', label: '選課' },
                 { key: 'credits', label: '學分' },
+                { key: 'results', label: '結果' },
             ]}
             value={centerView}
             onChange={(k) => setCenterView(CENTER_VIEWS.find((v) => v === k) ?? 'plan')}

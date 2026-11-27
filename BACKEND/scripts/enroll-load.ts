@@ -106,10 +106,19 @@ function startWorker(): ChildProcess {
   });
 }
 
+/** Runs inside `finally`, so it must never throw: that would hide the real failure and skip the cleanup after it. */
 function stopWorker(p: ChildProcess): void {
   if (!p.pid) return;
-  if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
-  else p.kill('SIGTERM');
+  if (p.exitCode !== null) {
+    console.warn(`wrangler dev had already exited with code ${p.exitCode}`);
+    return;
+  }
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
+    else p.kill('SIGTERM');
+  } catch (e) {
+    console.warn(`could not stop wrangler dev (pid ${p.pid}):`, e instanceof Error ? e.message : e);
+  }
 }
 
 async function waitForWorker(): Promise<void> {
@@ -124,8 +133,12 @@ async function waitForWorker(): Promise<void> {
 
 const pct = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)]!;
 const setPhase = async (phase: string) => {
-  const r = await call('PUT', '/api/admin/enroll/phase', { admin: true, body: { semester: SEM, phase } });
+  const r = await call('PUT', `/api/admin/phase?semester=${SEM}`, { admin: true, body: { phase } });
   assert.equal(r.status, 200, `set phase ${phase}: ${JSON.stringify(r.data)}`);
+};
+const setCooldownMinutes = async (minutes: number) => {
+  const r = await call('PUT', `/api/admin/cooldown?semester=${SEM}`, { admin: true, body: { minutes } });
+  assert.equal(r.status, 200, `set cooldown ${minutes}: ${JSON.stringify(r.data)}`);
 };
 const enrollAll = (users: { token: string }[]) =>
   Promise.all(users.map((u) => call('POST', '/api/enroll', { token: u.token, body: { semester: SEM } })));
@@ -193,6 +206,17 @@ try {
   const latencies = first.map((r) => r.ms);
   console.log('first round:', Object.fromEntries([...tally].map(([id, t]) => [id, Object.fromEntries(t)])));
   console.log(`latency ms  p50 ${pct(latencies, 50).toFixed(0)}  p95 ${pct(latencies, 95).toFixed(0)}  max ${Math.max(...latencies).toFixed(0)}`);
+
+  // A fresh DO starts with the default cooldown: a resubmission right away must be refused, without touching seats.
+  const blocked = await call('POST', '/api/enroll', { token: users[0]!.token, body: { semester: SEM } });
+  assert.equal(blocked.status, 429, `resubmitting inside the cooldown is 429: ${JSON.stringify(blocked.data)}`);
+  assert.ok(typeof blocked.data.cooldownUntil === 'number' && blocked.data.cooldownUntil > Date.now(), '429 carries a future cooldownUntil');
+  const cooling = await call('GET', `/api/enroll/status?semester=${SEM}`, { token: users[0]!.token });
+  assert.equal(cooling.data.cooldownUntil, blocked.data.cooldownUntil, 'status shows the same cooldownUntil');
+  console.log(`cooldown: resubmit refused with 429, ${Math.round((blocked.data.cooldownUntil - Date.now()) / 1000)} s left`);
+  // The rounds below resubmit on purpose, so lift the cooldown for the rest of the run.
+  await setCooldownMinutes(0);
+  assert.equal((await call('GET', `/api/enroll/status?semester=${SEM}`, { token: users[0]!.token })).data.cooldownUntil, null, 'cooldown 0 clears it');
 
   const again = await enrollAll(users);
   assert.ok(again.every((r) => r.status === 200), 'resubmissions answered 200');

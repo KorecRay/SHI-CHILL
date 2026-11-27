@@ -7,7 +7,7 @@ import type { User } from '../domain/types';
 interface AuthState {
     user: User | null;
     login: (email: string, password: string) => Promise<void>;
-    register: (input: { email: string; password: string; name: string; majorDept: string }) => Promise<void>;
+    register: (input: authApi.RegisterInput) => Promise<void>;
     logout: () => Promise<void>;
     clearSession: () => void;
     loadMe: () => Promise<void>;

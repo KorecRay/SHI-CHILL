@@ -1,5 +1,7 @@
-export const ENROLL_PHASES = ['closed', 'phase1', 'phase2'] as const;
+export const ENROLL_PHASES = ['closed', 'phase1', 'lottery', 'phase2'] as const;
 export type EnrollPhase = (typeof ENROLL_PHASES)[number];
+/** Only these phases accept a submit. */
+export const isOpenPhase = (p: EnrollPhase) => p === 'phase1' || p === 'phase2';
 
 export const STRATEGIES = ['fcfs', 'lottery'] as const;
 export type Strategy = (typeof STRATEGIES)[number];
@@ -34,6 +36,8 @@ export interface EnrollCourseStatus {
 export interface EnrollStatus {
     phase: EnrollPhase;
     courses: EnrollCourseStatus[];
+    /** Epoch ms when this student may submit again; null when not cooling down. */
+    cooldownUntil: number | null;
 }
 
 export interface EnrollResult {
@@ -61,6 +65,12 @@ export const PHASE_VIEW: Record<EnrollPhase, { label: string; rule: string; bann
         rule: '必修、選修、共同先搶先贏；通識、體育登記抽籤。送出時會一次送出已存課表上的所有課。',
         banner: 'border-blue-500/25 bg-blue-500/[0.08] text-blue-800 dark:text-blue-200',
         dot: 'bg-blue-500',
+    },
+    lottery: {
+        label: '抽籤作業中',
+        rule: '抽籤期間暫停送出，結果公布後再進行第二階段加退選。',
+        banner: 'border-violet-500/25 bg-violet-500/[0.08] text-violet-800 dark:text-violet-200',
+        dot: 'bg-violet-500',
     },
     phase2: {
         label: '第二階段加退選中',
@@ -145,3 +155,41 @@ export function diffEnrollment(scheduleIds: readonly string[], status: EnrollSta
         ...[...byId.values()].filter((c) => c.held && !scheduled.has(c.courseId)).map((c) => row(c.courseId, false)),
     ];
 }
+
+/** Whole seconds left until `until`, rounded up so the countdown never shows 0 while still blocked; 0 when free. */
+export const cooldownLeft = (until: number | null, now: number) => (until === null ? 0 : Math.max(0, Math.ceil((until - now) / 1000)));
+
+/** 「X 分 Y 秒」, or just 「Y 秒」 under a minute. */
+export const formatCooldown = (seconds: number) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return m > 0 ? `${m} 分 ${s} 秒` : `${s} 秒`;
+};
+
+export const RESULT_OUTCOMES = ['enrolled', 'won', 'lost', 'pending'] as const;
+/** Per course in the results tab; `pending` = registered for a lottery that has not been drawn. */
+export type ResultOutcome = (typeof RESULT_OUTCOMES)[number];
+
+export interface EnrollResultRow {
+    courseId: string;
+    code: string;
+    name: string;
+    kind: Strategy;
+    /** 'unknown' keeps a value this client does not know visible instead of dropping the row. */
+    outcome: ResultOutcome | 'unknown';
+}
+
+export interface EnrollResults {
+    phase: EnrollPhase;
+    /** When the lottery was drawn; null before the draw. */
+    drawnAt: number | null;
+    items: EnrollResultRow[];
+}
+
+export const RESULT_VIEW: Record<ResultOutcome | 'unknown', { label: string; tone: string }> = {
+    enrolled: { label: '已選上', tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' },
+    won: { label: '中籤', tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' },
+    lost: { label: '未中籤', tone: 'bg-rose-500/10 text-rose-700 dark:text-rose-400' },
+    pending: { label: '等待開獎', tone: 'bg-blue-500/10 text-blue-700 dark:text-blue-400' },
+    unknown: { label: '狀態不明', tone: 'bg-amber-500/10 text-amber-700 dark:text-amber-400' },
+};

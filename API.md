@@ -28,9 +28,10 @@
 | 狀態碼 | 意思 |
 |---|---|
 | 400 | 參數或 body 格式錯誤、不支援的學期、選課時課表是空的 |
-| 401 | 沒帶 token、token 無效或過期、帳號密碼錯誤、管理權杖錯誤 |
-| 404 | 路由不存在 (`找不到路由`)；伺服器沒設定 `ADMIN_TOKEN` 時的管理路由 |
-| 409 | Email 已被註冊；課表版本衝突 |
+| 401 | 沒登入、登入過期、帳號密碼錯誤；管理 API 沒有管理員身分 (學生登入也算沒有) |
+| 404 | 路由不存在 (`找不到路由`)、查不到資料 |
+| 409 | Email 或學號已被註冊；課表、學分紀錄版本衝突；開獎條件不符 (不在抽籤期間、已開獎、未還原就切回第一階段) |
+| 429 | 登入嘗試過多；選課送出太頻繁 (冷卻中) |
 | 500 | 伺服器錯誤 (`伺服器錯誤`)，細節只記在 Worker log |
 | 503 | 選課緩衝區遺失 (`請重新送出`)，原樣重送即可 |
 
@@ -53,6 +54,7 @@ interface User {
   email: string;       // 一律小寫
   name: string;
   majorDept: string;
+  studentId: string | null;  // 大寫，例如 "41547002S"；早期帳號由後端補上假學號
 }
 
 interface TimeSlot {
@@ -122,7 +124,7 @@ interface ScheduleDoc {
 Request：
 
 ```json
-{ "email": "student@ntnu.edu.tw", "password": "至少8個字元", "name": "王小明", "majorDept": "資工系（學）" }
+{ "email": "student@ntnu.edu.tw", "password": "至少8個字元", "name": "王小明", "majorDept": "資工系（學）", "studentId": "41547002S" }
 ```
 
 | 欄位 | 規則 |
@@ -131,17 +133,17 @@ Request：
 | `password` | 至少 8 個字元 |
 | `name` | 必填 |
 | `majorDept` | 必填，建議用 `/api/courses/depts` 的值 |
+| `studentId` | 必填，格式 `/^[468]\d{7}[A-Z]$/`，不分大小寫，存成大寫。全站不能重複 |
 
 Response `201`：
 
 ```json
 {
-  "token": "9f2c4e0b7a1d...（共 64 個十六進位字元）",
-  "user": { "id": "u_54a83f86-20ab-4d9b-8d14-dd5efcd8b560", "email": "student@ntnu.edu.tw", "name": "王小明", "majorDept": "資工系（學）" }
+  "user": { "id": "u_54a83f86-20ab-4d9b-8d14-dd5efcd8b560", "email": "student@ntnu.edu.tw", "name": "王小明", "majorDept": "資工系（學）", "studentId": "41547002S" }
 }
 ```
 
-錯誤：`400 請填寫完整欄位`、`400 密碼至少 8 個字元`、`409 此 Email 已被註冊`。
+錯誤：`400 請填寫完整欄位`、`400 學號格式錯誤，例如 41547002S`、`400 密碼至少 8 個字元`、`409 此 Email 已被註冊`、`409 學號已被使用`。
 
 ### POST /api/auth/login
 
@@ -442,13 +444,14 @@ Response `200`：`{ "version": 3 }`
 
 ### 規則
 
-選課分三個階段，由管理員用 [`PUT /api/admin/enroll/phase`](#put-apiadminenrollphase) 切換：
+選課分四個階段，由管理員用 [`PUT /api/admin/phase`](#put-apiadminphase) 切換：
 
 | 階段 | 必修、選修、共同 | 通識、體育 |
 |---|---|---|
 | `closed` | 不開放，每門課都回 `not_open` | 同左 |
-| `phase1` (第一階段) | 先搶先贏 (`fcfs`) | 抽籤登記 (`lottery`)，不限人數，目前只登記不開獎 |
-| `phase2` (加退選) | 先搶先贏 | 先搶先贏 |
+| `phase1` (第一階段) | 先搶先贏 (`fcfs`) | 抽籤登記 (`lottery`)，不限人數 |
+| `lottery` (抽籤期間) | 不開放，每門課都回 `not_open`，畫面顯示「抽籤作業中」。管理員在這個階段[開獎](#post-apiadminlotterydraw) | 同左 |
+| `phase2` (加退選) | 先搶先贏 | 先搶先贏。**尚未開放**，管理員切不過去 |
 
 - 先搶的課，能搶的名額是 `限修人數 − 預先選上人數 − 模擬裡已被搶走的座位`。剩下 0 個以下就回 `full`。`限修人數` 為 0 或空白的課一律回 `full`。
 - **預先選上人數是模擬資料**，代表選課開放前就已經佔走的座位，不是真實的選課統計。它由課程資料的選上人數扣掉授權碼名額算出，滿額的課約七成會隨機釋出 5–10 個名額。數值一定介於 0 和 `限修人數` 之間，沒有資料的課當成 0。
@@ -461,7 +464,7 @@ Response `200`：`{ "version": 3 }`
 ### 型別
 
 ```ts
-type EnrollPhase = 'closed' | 'phase1' | 'phase2';
+type EnrollPhase = 'closed' | 'phase1' | 'lottery' | 'phase2';
 type Strategy = 'fcfs' | 'lottery';   // 先搶先贏 / 抽籤
 
 type CourseOutcome =
@@ -493,6 +496,7 @@ Response `200`：
 ```json
 {
   "phase": "phase1",
+  "cooldownUntil": 1794679577571,
   "courses": [
     { "courseId": "1005", "strategy": "fcfs", "capacity": 27, "taken": 14, "outcome": "enrolled", "inSchedule": true, "held": true },
     { "courseId": "0001", "strategy": "lottery", "capacity": 50, "taken": 1, "outcome": null, "inSchedule": true, "held": false },
@@ -510,6 +514,7 @@ Response `200`：
 | `capacity` | 課程的 `限修人數`，也就是畫面上「已選 / 名額」的分母 |
 | `taken` | 與 [`GET /api/enroll/seats`](#get-apienrollseats) 同一個數字。先搶的課 (以及 `closed` 時) 是 `預先選上人數 + 模擬裡已被搶走的座位`，所以一開放就可能接近 `capacity`。抽籤的課只算抽籤登記人數，不加預先選上人數 |
 | `outcome` | 我在這門課的結果 (`enrolled`、`lottery_registered` 等)。還沒送出過，或已經退選，是 `null`。課號找不到時是 `not_found`，此時 `capacity`、`taken` 都是 0 |
+| `cooldownUntil` | (在最外層) 冷卻結束的時間 (Unix 毫秒)，可以立刻送出時是 `null`。前端用它倒數「X 分 Y 秒後可再送出」 |
 | `inSchedule` | 目前已存課表裡有沒有這門課 |
 | `held` | 伺服器上有沒有持有 (搶到的座位或已登記的抽籤)。`inSchedule && !held` 代表下次送出會去搶；`!inSchedule && held` 代表下次送出會退選 |
 
@@ -567,27 +572,219 @@ Response `200`：
 - `results` 先是已存課表的 `scheduledCourseIds` (同順序)，每門課一筆；再接因為不在課表而退選的課 (`dropped`)，課名一樣會帶上。上例的 `1477` 限修人數是 0，所以一定 `full`；`X999` 是課表裡存了但課程資料沒有的課號。
 - 同一份課表再送一次，搶到的課變成 `already_enrolled`，抽籤的課變成 `already_registered`，座位數不變。
 - `submittedAt` 是伺服器收到請求的時間 (Unix 毫秒)，排隊就是依這個時間。
-- 階段是 `closed` 時一樣回 `200`，`phase` 是 `"closed"`，每門課的 `outcome` 都是 `not_open`。
+- 階段是 `closed` 或 `lottery` 時一樣回 `200`，每門課的 `outcome` 都是 `not_open`。
+- **冷卻時間**：每個帳號一次送出被受理後，要等管理員設定的冷卻時間 (預設 10 分鐘，0 = 不限制) 才能再送出。冷卻中送出回 `429 { "error": "送出太頻繁", "cooldownUntil": 1794679577571 }` (Unix 毫秒，可以再送出的時間)，這次送出完全沒處理。被冷卻擋下、或階段沒開放的送出不會重新起算冷卻。
 
-錯誤：`400 不支援的學期`、`400 課表是空的，請先排課並儲存` (課表是空的、伺服器上也沒有持有任何課；還持有課時，空課表照樣送出，等於全部退選)、`401`、`503 請重新送出`。
+錯誤：`400 不支援的學期`、`400 課表是空的，請先排課並儲存` (課表是空的、伺服器上也沒有持有任何課；還持有課時，空課表照樣送出，等於全部退選)、`401`、`429 送出太頻繁`、`503 請重新送出`。
 
 收到 `503` 代表請求在排隊時遺失 (例如伺服器重啟)，結果沒有判定。已經搶到的課不受影響，直接重送即可。
 
-### PUT /api/admin/enroll/phase
+### GET /api/enroll/results
 
-切換某學期的選課階段，給管理員用，前端沒有呼叫點。
+需要登入。選課結果頁：我目前持有的每門課，先搶的座位加上抽籤登記與開獎結果。
 
-需要 `Authorization: Bearer <ADMIN_TOKEN>`。`ADMIN_TOKEN` 正式環境用 `npx wrangler secret put ADMIN_TOKEN` 設定，本機寫在 `BACKEND/.dev.vars` (範例見 `BACKEND/.dev.vars.example`)。這個路由不看登入狀態，只看權杖。
+Query：`semester` (必填)。
 
-Request：`{ "semester": "115-1", "phase": "phase1" }`
+Response `200`：
 
-Response `200`：`{ "semester": "115-1", "phase": "phase1" }`
+```json
+{
+  "phase": "lottery",
+  "drawnAt": 1794680000000,
+  "items": [
+    { "courseId": "1005", "code": "CSU0001", "name": "資料結構", "kind": "fcfs", "outcome": "enrolled" },
+    { "courseId": "0001", "code": "GU00001", "name": "大學入門", "kind": "lottery", "outcome": "won" },
+    { "courseId": "0002", "code": "GU00002", "name": "…", "kind": "lottery", "outcome": "lost" }
+  ]
+}
+```
 
-錯誤：`400 不支援的學期`、`400 phase 必須是 closed、phase1、phase2`、`401 管理權杖錯誤`、`404 找不到路由` (伺服器沒有設定 `ADMIN_TOKEN`，管理路由視同不存在)。
+```ts
+interface EnrollResultRow {
+  courseId: string;
+  code: string;            // 課號，課程資料裡找不到時是 ""
+  name: string;
+  kind: 'fcfs' | 'lottery';
+  outcome: 'enrolled' | 'won' | 'lost' | 'pending';
+}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `items` | 伺服器上我持有的課：先是先搶搶到的座位 (`kind: "fcfs"`，`outcome` 一律 `enrolled`)，再接抽籤登記 (`kind: "lottery"`)。沒有持有任何課時是 `[]` |
+| `outcome` | 抽籤登記開獎前 (或開獎被還原後) 是 `pending`，開獎後是 `won` 中籤或 `lost` 未中籤 |
+| `drawnAt` | 這學期的開獎時間 (Unix 毫秒)，還沒開獎是 `null` |
+
+錯誤：`400 不支援的學期`、`401`、`503 請重新送出`。
+
+## 管理後台
+
+管理後台是獨立的頁面 `/admin` (同一個 Worker，回傳 `admin.html`)，有自己的管理員帳號，跟學生帳號完全分開。
+
+### 管理員身分
+
+管理 API (除了 `login`、`logout`) 都要管理員身分，兩種方式擇一：
+
+- **管理員 session**：`POST /api/admin/login` 成功後發 `__Host-admin_session` cookie (HttpOnly、Secure、SameSite=Strict)，有效 8 小時。跟學生的 `__Host-session` 是不同的 cookie，**學生登入狀態打管理 API 一律 `401`**。
+- **`Authorization: Bearer <ADMIN_TOKEN>`**：給腳本 (bat 檔、壓力測試) 用。`ADMIN_TOKEN` 正式環境用 `npx wrangler secret put ADMIN_TOKEN` 設定，本機寫在 `BACKEND/.dev.vars`。用權杖做的操作，操作紀錄的管理員記成 `token`。
+
+管理員沒有註冊頁面，用 `npm run create-admin -- <帳號>` 建立 (密碼從環境變數 `ADMIN_PASSWORD` 讀)。
+
+錯誤：`401 尚未登入管理後台`、`401 管理後台登入已失效，請重新登入`、`401 管理權杖錯誤` (帶了 Bearer 但不對，或伺服器沒設定 `ADMIN_TOKEN`)。
+
+### POST /api/admin/login
+
+Request：`{ "username": "admin", "password": "…" }`
+
+Response `200`：`{ "admin": { "id": "…", "username": "admin" } }`，並設定 `__Host-admin_session` cookie。
+
+錯誤：`401 帳號或密碼錯誤`、`429 嘗試次數過多，請稍後再試` (跟學生登入同一個限流)。
+
+### POST /api/admin/logout
+
+刪掉目前的管理員 session 並清 cookie。沒登入也回 `200`。Response：`{ "success": true }`
+
+### GET /api/admin/me
+
+Response `200`：`{ "admin": { "id": "…", "username": "admin" } }`。用 `ADMIN_TOKEN` 時是 `{ "admin": { "id": "token", "username": "token" } }`。
+
+### 分頁
+
+列表 API 收 `offset` (預設 0) 和 `limit` (預設 50，最多 100)，回應：
+
+```ts
+interface Page<T> { items: T[]; total: number; offset: number; limit: number }
+```
+
+以下 API 除了 `audit` 都要 `?semester=` (必填，錯誤時 `400 不支援的學期`)。
+
+### GET /api/admin/overview
+
+```json
+{
+  "semester": "115-1",
+  "phase": "lottery",
+  "cooldownMinutes": 10,
+  "submittedUsers": 132,
+  "seats": 410,
+  "lotteryEntries": 87,
+  "lotteryCourses": 12,
+  "load": { "queued": 0, "accepted1m": 3, "accepted5m": 20, "cooldownRejected5m": 1, "avgDecideMs5m": 1 },
+  "lottery": { "drawId": "…", "drawnAt": 1794680000000, "courses": 12, "entries": 87, "winners": 80 }
+}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `submittedUsers` | 送出過 (被受理) 的人數 |
+| `seats`、`lotteryEntries` | 模擬裡的座位總數和抽籤登記總數 (不含預先選上人數) |
+| `lotteryCourses` | 有人登記抽籤的課數 |
+| `load` | 選課伺服器的負載，存在記憶體裡，**伺服器重啟後歸零**：`queued` 目前排隊中的送出、`accepted1m`／`accepted5m` 近 1／5 分鐘受理數、`cooldownRejected5m` 近 5 分鐘被冷卻擋下數、`avgDecideMs5m` 近 5 分鐘平均判定時間 (毫秒，取整數；5 分鐘內沒有受理是 `null`) |
+| `lottery` | 同 [`GET /api/admin/lottery`](#get-apiadminlottery)，還沒開獎是 `null` |
+
+### PUT /api/admin/phase
+
+切換選課階段，取代舊的 `PUT /api/admin/enroll/phase`。
+
+Request：`{ "phase": "phase1" }`，Query：`semester`。Response `200`：`{ "semester": "115-1", "phase": "phase1" }`。寫一筆操作紀錄 `set_phase`。
+
+切換時會順便清掉第一階段規則是先搶的課上殘留的抽籤登記 (例如「共同」以前是抽籤)，清掉的筆數記在操作紀錄的 `purgedLotteryEntries`。
+
+錯誤：`400 phase 必須是 closed、phase1、lottery、phase2`、`400 第二階段尚未開放`、`409 請先還原抽籤結果` (已開獎時不能直接切回 `phase1`，要用 [`DELETE /api/admin/lottery`](#delete-apiadminlottery))。
 
 ```bash
-curl -X PUT https://shi-chill.kr0912.workers.dev/api/admin/enroll/phase   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json"   -d '{"semester":"115-1","phase":"phase1"}'
+curl -X PUT "https://shi-chill.kr0912.workers.dev/api/admin/phase?semester=115-1" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"phase":"phase1"}'
 ```
+
+### PUT /api/admin/cooldown
+
+設定送出冷卻時間 (每個帳號被受理一次送出後，要等多久才能再送)。
+
+Request：`{ "minutes": 10 }` (0–120 的整數，0 = 不限制)，Query：`semester`。Response `200`：`{ "semester": "115-1", "cooldownMinutes": 10 }`。寫一筆操作紀錄 `set_cooldown`。
+
+### GET /api/admin/lottery
+
+Query：`semester`。這學期的開獎狀態，還沒開獎 (或已還原) 是 `null`：
+
+```json
+{ "drawId": "…", "drawnAt": 1794680000000, "courses": 12, "entries": 87, "winners": 80 }
+```
+
+`courses` 是開獎的課數、`entries` 是參加開獎的登記數、`winners` 是中籤人次。
+
+### POST /api/admin/lottery/draw
+
+Query：`semester`。開獎：每門抽籤課的名額是 `max(0, 限修人數 − 預先選上人數)`，登記人數不超過名額就全部中籤，否則隨機抽出名額數的人。結果寫進 D1，學生從 [`GET /api/enroll/results`](#get-apienrollresults) 看。抽籤登記本身不刪，還原後可以重抽。
+
+Response `200`：`{ "drawId": "…", "courses": 12, "entries": 87, "winners": 80 }`。寫一筆操作紀錄 `draw_lottery`。
+
+錯誤：`409 只能在抽籤期間開獎` (階段不是 `lottery`)、`409 已開獎，請先還原`。
+
+### DELETE /api/admin/lottery
+
+Query：`semester`。還原：刪掉這學期所有開獎結果，階段切回 `phase1`。沒有結果時也一樣切回 `phase1`。
+
+Response `200`：`{ "deleted": 87 }` (刪掉的結果筆數)。寫一筆操作紀錄 `undo_lottery`。
+
+### GET /api/admin/courses
+
+Query：`semester`、`kind` (`fcfs` 先搶名單 或 `lottery` 抽籤池，必填)、`offset`、`limit`。列出有人選的課，依人數多到少：
+
+```json
+{ "items": [{ "courseId": "0308", "code": "CSU0001", "serial": "0308", "name": "…", "dept": "…", "count": 1, "capacity": 60 }], "total": 25, "offset": 0, "limit": 50 }
+```
+
+- 先搶或抽籤**依課程分類和第一階段規則**判斷 (必修、選修、共同是先搶；通識、體育是抽籤)，不管目前階段。
+- `code` 是課號，`serial` 是開課序號 (同 `courseId`)。很多課同名，畫面請顯示「課號 · 開課序號 · 課名」。
+- `count` 是模擬裡的座位數 (`fcfs`) 或抽籤登記數 (`lottery`)，不含預先選上人數。
+
+### GET /api/admin/courses/:id/roster
+
+Query：`semester`、`kind` (選填，`fcfs` 或 `lottery`；不給時有座位就列先搶名單，否則列抽籤池)、`offset`、`limit`。某門課的名單，每列補上學生資料，回應多一個 `kind` 說明列的是哪一種：
+
+```json
+{
+  "items": [{ "userId": "u_…", "studentId": "41547002S", "name": "王小明", "majorDept": "資工系（學）", "pool": "general", "ts": 1794678977571 }],
+  "total": 1, "offset": 0, "limit": 50, "kind": "fcfs"
+}
+```
+
+`pool` 是名額類型 (`reserved` 保留名額、`general` 一般名額)，抽籤登記沒有這個欄位。`ts` 是送出時間。抽籤池在開獎後每列多一個 `won` (`true` 中籤、`false` 未中籤)，還沒開獎時沒有這個欄位。
+
+### GET /api/admin/students/:studentId
+
+Query：`semester`。用學號 (不分大小寫) 查學生：
+
+```json
+{
+  "student": { "id": "u_…", "studentId": "41547002S", "email": "…", "name": "王小明", "majorDept": "資工系（學）" },
+  "lastSubmitAt": 1794678977571,
+  "holdings": [{ "courseId": "0308", "kind": "seat", "code": "CSU0001", "name": "…", "department": "…" }]
+}
+```
+
+`holdings` 是他持有的課 (`seat` 先搶搶到、`lottery` 已登記抽籤)，`lastSubmitAt` 是最後一次被受理的送出時間，沒送出過是 `null`。
+
+錯誤：`400 學號格式錯誤`、`404 找不到這個學號`。
+
+### GET /api/admin/audit
+
+Query：`offset`、`limit` (不需要 `semester`)。操作紀錄，新的在前：
+
+```json
+{ "items": [{ "id": 3, "admin": "admin", "action": "set_phase", "detail": { "semester": "115-1", "from": "closed", "to": "phase1" }, "createdAt": 1794678977571 }], "total": 3, "offset": 0, "limit": 50 }
+```
+
+`action` 目前有：
+
+| `action` | `detail` |
+|---|---|
+| `set_phase` | `semester`、`from`、`to`，有清掉殘留抽籤登記時多 `purgedLotteryEntries` |
+| `set_cooldown` | `semester`、`fromMinutes`、`toMinutes` |
+| `draw_lottery` | `semester`、`drawId`、`courses`、`entries`、`winners` |
+| `undo_lottery` | `semester`、`drawId` (沒有結果時是 `null`)、`deleted`、`from`、`to` |
+
+用權杖操作時 `admin` 是 `token`。
 
 ## 前端對應
 
@@ -605,6 +802,7 @@ curl -X PUT https://shi-chill.kr0912.workers.dev/api/admin/enroll/phase   -H "Au
 | `api/curriculum.ts` (FE 接上中) | `GET /api/curriculum`、`GET /api/credits`、`PUT /api/credits` |
 | `api/enroll.ts` 的 `getEnrollStatus`、`submitEnroll` | `GET /api/enroll/status`、`POST /api/enroll` |
 | `api/enroll.ts` 的 `getLiveSeats(semester, ids)` (FE 接上中) | `GET /api/enroll/seats` |
+| `api/enroll.ts` (FE 接上中) | `GET /api/enroll/results` |
 
 後端回應在 `api/parse.ts` 解析成前端型別，欄位缺漏或型別不符時用預設值，不會讓畫面壞掉。改動任何路由的回應形狀時，這裡要一起改。
 

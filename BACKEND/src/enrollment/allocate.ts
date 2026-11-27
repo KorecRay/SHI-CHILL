@@ -4,6 +4,7 @@ import {
     type CourseRow,
     type EnrollPhase,
     type Holding,
+    isOpenPhase,
     reservedSeats,
     strategyFor,
     type Submission,
@@ -53,7 +54,7 @@ const freshLedger = (c: CourseRow): CourseLedger => ({
  * A submission is the whole schedule: whatever the user holds that is no longer in it is dropped first, then every
  * course of the submission is decided in order. Courses are independent: one being full does not affect the rest.
  * `ledgers` holds what is already stored; a course missing from it is seen for the first time.
- * `held` is what this user holds right now. Closed drops nothing.
+ * `held` is what this user holds right now. Phases that are not open (closed, lottery) drop nothing.
  */
 export function allocate(
     phase: EnrollPhase,
@@ -66,7 +67,7 @@ export function allocate(
     const writes: Write[] = [];
     const working = new Map<string, CourseLedger>();
 
-    if (phase !== 'closed') {
+    if (isOpenPhase(phase)) {
         const kept = new Set(s.courses.map((c) => c.courseId));
         const dropped = new Map<string, Holding['kind']>();
         for (const h of held) {
@@ -95,6 +96,18 @@ export function allocate(
         }
         ledger = { ...ledger };
         working.set(course.courseId, ledger);
+
+        // The rule for this course changed since the user took it: release the old kind, then decide under the new one.
+        if (strategy === 'fcfs' && ledger.myLottery) {
+            ledger.myLottery = false;
+            writes.push({ kind: 'drop_lottery', courseId: course.courseId, userId: s.userId });
+        }
+        if (strategy === 'lottery' && ledger.mySeat) {
+            if (ledger.mySeat === 'reserved') ledger.takenReserved -= 1;
+            else ledger.takenGeneral -= 1;
+            ledger.mySeat = null;
+            writes.push({ kind: 'drop_seat', courseId: course.courseId, userId: s.userId });
+        }
 
         if (strategy === 'lottery') {
             if (ledger.myLottery) {

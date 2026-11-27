@@ -1,14 +1,13 @@
 import { Hono } from 'hono';
 import { requireUser } from '../auth';
 import {
-    ENROLL_PHASES,
     parseCategory,
-    parsePhase,
     strategyFor,
     type Category,
     type CourseResult,
     type EnrollPhase,
     type EnrollResponse,
+    type Holding,
     type Strategy,
     type Submission,
 } from '../enrollment/rules';
@@ -103,19 +102,35 @@ async function liveSeats(
     return { phase, rows, seats };
 }
 
+interface EnrollResultRow {
+    courseId: string;
+    code: string;
+    name: string;
+    kind: Strategy;
+    /** pending: a lottery entry not drawn yet (or the draw was undone). */
+    outcome: 'enrolled' | 'won' | 'lost' | 'pending';
+}
+
+async function courseNames(db: D1Database, semester: Semester, ids: string[]): Promise<Map<string, { code: string; name: string }>> {
+    const view = courseTables(semester).view;
+    const unique = [...new Set(ids)];
+    const chunks: string[][] = [];
+    for (let i = 0; i < unique.length; i += D1_MAX_BOUND_PARAMS) chunks.push(unique.slice(i, i + D1_MAX_BOUND_PARAMS));
+    if (chunks.length === 0) return new Map();
+    const results = await db.batch<{ serial_no: string; course_code: string | null; course_name: string }>(
+        chunks.map((chunk) =>
+            db
+                .prepare(`SELECT serial_no, course_code, course_name FROM ${view} WHERE serial_no IN (${chunk.map(() => '?').join(', ')})`)
+                .bind(...chunk),
+        ),
+    );
+    return new Map(results.flatMap((r) => r.results).map((r) => [r.serial_no, { code: r.course_code ?? '', name: r.course_name }]));
+}
+
 /** The course list always comes from the saved schedule, never from the request body. */
 async function savedCourseIds(env: Env, userId: string, semester: Semester): Promise<string[]> {
     const doc = await env.USER_DO.getByName(userId).getSchedule(semester);
     return doc?.scheduledCourseIds ?? [];
-}
-
-// Hashing both sides first makes the comparison constant-time regardless of the tokens' lengths.
-async function tokenMatches(given: string, expected: string): Promise<boolean> {
-    const digest = async (s: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
-    const [a, b] = await Promise.all([digest(given), digest(expected)]);
-    let diff = 0;
-    for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
-    return diff === 0;
 }
 
 export const enrollRoutes = new Hono<AppEnv>()
@@ -141,6 +156,7 @@ export const enrollRoutes = new Hono<AppEnv>()
         const outcomes = new Map(status.courses.map((s) => [s.courseId, s.outcome]));
         return c.json({
             phase: live.phase,
+            cooldownUntil: status.cooldownUntil,
             courses: ids.map((courseId) => {
                 const inSchedule = scheduled.has(courseId);
                 const isHeld = held.has(courseId);
@@ -152,6 +168,39 @@ export const enrollRoutes = new Hono<AppEnv>()
                 return { courseId, strategy, capacity, taken, outcome: outcomes.get(courseId) ?? null, inSchedule, held: isHeld };
             }),
         });
+    })
+    .get('/enroll/results', requireUser, async (c) => {
+        const semester = parseSemester(c.req.query('semester'));
+        if (!semester) return c.json({ error: '不支援的學期' }, 400);
+        const userId = c.get('userId');
+        const enrollment = c.env.ENROLLMENT_DO.getByName(semester);
+
+        let phase: EnrollPhase, holdings: Holding[];
+        try {
+            [phase, holdings] = await Promise.all([enrollment.getPhase(), enrollment.getHoldings(userId)]);
+        } catch (e) {
+            console.error('EnrollmentDO.getHoldings failed', e);
+            return c.json(BUFFER_LOST, 503);
+        }
+        const db = c.env.USERS_DB;
+        const [results, draw, names] = await Promise.all([
+            db
+                .prepare('SELECT course_id, won FROM lottery_results WHERE semester = ? AND user_id = ?')
+                .bind(semester, userId)
+                .all<{ course_id: string; won: number }>(),
+            db.prepare('SELECT MIN(drawn_at) AS drawn_at FROM lottery_results WHERE semester = ?').bind(semester).first<{ drawn_at: number | null }>(),
+            courseNames(c.env.COURSES_DB, semester, holdings.map((h) => h.courseId)),
+        ]);
+        const won = new Map(results.results.map((r) => [r.course_id, r.won === 1]));
+        // The holdings decide what is listed; a lottery entry with no result yet is waiting for the draw.
+        const items: EnrollResultRow[] = holdings.map(({ courseId, kind }) => ({
+            courseId,
+            code: names.get(courseId)?.code ?? '',
+            name: names.get(courseId)?.name ?? '',
+            kind: kind === 'seat' ? 'fcfs' : 'lottery',
+            outcome: kind === 'seat' ? 'enrolled' : !won.has(courseId) ? 'pending' : won.get(courseId) ? 'won' : 'lost',
+        }));
+        return c.json({ phase, drawnAt: draw?.drawn_at ?? null, items });
     })
     .get('/enroll/seats', async (c) => {
         const semester = parseSemester(c.req.query('semester'));
@@ -218,7 +267,11 @@ export const enrollRoutes = new Hono<AppEnv>()
         let decided: CourseResult[];
         let phase: EnrollPhase;
         try {
-            decided = submission.courses.length > 0 || heldIds.length > 0 ? await enrollment.submit(submission) : [];
+            // Nothing to add or drop (every scheduled id unknown): skip the DO, so it neither queues nor starts a cooldown.
+            const outcome = submission.courses.length > 0 || heldIds.length > 0 ? await enrollment.submit(submission) : [];
+            // The DO checks the cooldown before queueing, so a refused submission takes no seat and does not reset it.
+            if ('cooldownUntil' in outcome) return c.json({ error: '送出太頻繁', cooldownUntil: outcome.cooldownUntil }, 429);
+            decided = outcome;
             phase = await enrollment.getPhase();
         } catch (e) {
             console.error('EnrollmentDO.submit failed', e);
@@ -235,19 +288,4 @@ export const enrollRoutes = new Hono<AppEnv>()
                 .map((r) => ({ ...r, name: r.name || rows.get(r.courseId)?.name || '' })),
         ];
         return c.json({ phase, submittedAt: ts, results } satisfies EnrollResponse);
-    })
-    .put('/admin/enroll/phase', async (c) => {
-        const adminToken = c.env.ADMIN_TOKEN;
-        if (!adminToken) return c.json({ error: '找不到路由' }, 404);
-        const given = c.req.header('Authorization')?.replace(/^Bearer\s+/i, '') ?? '';
-        if (!(await tokenMatches(given, adminToken))) return c.json({ error: '管理權杖錯誤' }, 401);
-
-        const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-        const semester = parseSemester(body.semester);
-        if (!semester) return c.json({ error: '不支援的學期' }, 400);
-        const phase = parsePhase(body.phase);
-        if (!phase) return c.json({ error: `phase 必須是 ${ENROLL_PHASES.join('、')}` }, 400);
-
-        await c.env.ENROLLMENT_DO.getByName(semester).setPhase(phase);
-        return c.json({ semester, phase });
     });

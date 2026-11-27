@@ -11,4 +11,4 @@ export interface Env {
     ADMIN_TOKEN?: string;
 }
 
-export type AppEnv = { Bindings: Env; Variables: { userId: string } };
+export type AppEnv = { Bindings: Env; Variables: { userId: string; adminId: string } };

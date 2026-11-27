@@ -1,6 +1,9 @@
-export const ENROLL_PHASES = ['closed', 'phase1', 'phase2'] as const;
+/** closed: no enrolment; phase1: first come + lottery sign-up; lottery: draw in progress; phase2: add/drop, all first come. */
+export const ENROLL_PHASES = ['closed', 'phase1', 'lottery', 'phase2'] as const;
 export type EnrollPhase = (typeof ENROLL_PHASES)[number];
-export type OpenPhase = Exclude<EnrollPhase, 'closed'>;
+/** The only phases in which a submission does anything. */
+export type OpenPhase = 'phase1' | 'phase2';
+export const isOpenPhase = (p: EnrollPhase): p is OpenPhase => p === 'phase1' || p === 'phase2';
 export type Strategy = 'fcfs' | 'lottery';
 
 /** Matches course_view_<semester>.category. */
@@ -17,7 +20,7 @@ export const STRATEGY: Record<OpenPhase, Record<Category, Strategy>> = {
 };
 
 export const strategyFor = (phase: EnrollPhase, category: Category): Strategy | null =>
-    phase === 'closed' ? null : STRATEGY[phase][category];
+    isOpenPhase(phase) ? STRATEGY[phase][category] : null;
 
 export interface CourseRow {
     courseId: string;
@@ -63,6 +66,9 @@ export interface Holding {
     kind: 'seat' | 'lottery';
 }
 
+/** What submit() answers: the per-course results, or when the user may submit again if still cooling down. */
+export type SubmitResult = CourseResult[] | { cooldownUntil: number };
+
 export interface CourseResult {
     courseId: string;
     name: string;
@@ -87,4 +93,6 @@ export interface CourseStatus {
 export interface EnrollStatus {
     phase: EnrollPhase;
     courses: CourseStatus[];
+    /** When this user may submit again; null when not cooling down. */
+    cooldownUntil: number | null;
 }

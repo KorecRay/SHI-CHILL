@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getEnrollStatus, submitEnroll } from '../../api/enroll';
+import { CooldownError, getEnrollStatus, submitEnroll } from '../../api/enroll';
 import { ApiError } from '../../api/client';
 import {
     PHASE_VIEW,
+    cooldownLeft,
+    formatCooldown,
+    isOpenPhase,
     STATUS_VIEW,
     STRATEGY_LABEL,
     diffEnrollment,
@@ -182,6 +185,8 @@ export function EnrollView() {
     const [submitting, setSubmitting] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
+    const [now, setNow] = useState(() => Date.now());
     const submittingRef = useRef(false);
     const loadSeq = useRef(0);
 
@@ -190,7 +195,10 @@ export function EnrollView() {
         setLoading(true);
         try {
             const next = await getEnrollStatus(semester);
-            if (seq === loadSeq.current) setStatus(next);
+            if (seq === loadSeq.current) {
+                setStatus(next);
+                setCooldownUntil(next.cooldownUntil);
+            }
         } catch (e) {
             if (seq === loadSeq.current) setError(message(e));
         } finally {
@@ -203,8 +211,22 @@ export function EnrollView() {
         setResults({});
         setError(null);
         setConfirming(false);
+        setCooldownUntil(null);
         if (user) void refresh();
     }, [user, refresh]);
+
+    // Tick once a second only while cooling down; the effect stops itself when the time is up.
+    const secondsLeft = cooldownLeft(cooldownUntil, now);
+    useEffect(() => {
+        if (cooldownUntil === null || cooldownUntil <= Date.now()) return;
+        setNow(Date.now());
+        const t = setInterval(() => {
+            const t2 = Date.now();
+            setNow(t2);
+            if (t2 >= cooldownUntil) clearInterval(t);
+        }, 1000);
+        return () => clearInterval(t);
+    }, [cooldownUntil]);
 
     // Held courses that left the schedule may not be in the catalogue cache; load them so rows show names, ≤10 ids per request.
     useEffect(() => {
@@ -258,7 +280,13 @@ export function EnrollView() {
             setResults(Object.fromEntries(res.results.map((r) => [r.courseId, r])));
             await refresh();
         } catch (e) {
-            setError(message(e));
+            if (e instanceof CooldownError) {
+                // The server says wait; show the countdown instead of an error. Without a time, ask the status for it.
+                if (e.cooldownUntil !== null) setCooldownUntil(e.cooldownUntil);
+                else await refresh();
+            } else {
+                setError(message(e));
+            }
         } finally {
             submittingRef.current = false;
             setSubmitting(false);
@@ -289,7 +317,7 @@ export function EnrollView() {
                 <Button
                     variant="primary"
                     className="min-w-[8rem]"
-                    disabled={!status || phase === 'closed' || submitting || confirming || changeCount === 0}
+                    disabled={!status || !isOpenPhase(phase) || secondsLeft > 0 || submitting || confirming || changeCount === 0}
                     aria-busy={submitting}
                     onClick={() => (dropCount > 0 ? setConfirming(true) : void submit())}
                 >
@@ -301,6 +329,12 @@ export function EnrollView() {
                     重新整理
                 </Button>
             </div>
+
+            {status && isOpenPhase(phase) && secondsLeft > 0 && (
+                <p role="status" data-testid="enroll-cooldown" className="rounded-xl bg-amber-500/10 px-3 py-2 text-sm tabular-nums text-amber-800 dark:text-amber-200">
+                    {formatCooldown(secondsLeft)}後可再送出
+                </p>
+            )}
 
             {confirming && <ConfirmDrop count={dropCount} onCancel={() => setConfirming(false)} onConfirm={() => void submit()} />}
 
