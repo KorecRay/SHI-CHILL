@@ -47,7 +47,7 @@ export function parseCourse(v: unknown): Course | null {
 
 export function parseUser(v: unknown): User {
     const r = isRecord(v) ? v : {};
-    return { id: str(r.id), email: str(r.email), name: str(r.name), majorDept: str(r.majorDept) };
+    return { id: str(r.id), email: str(r.email), name: str(r.name), majorDept: str(r.majorDept), studentId: str(r.studentId).toUpperCase() };
 }
 
 export function parseScheduleDoc(v: unknown): ScheduleDoc {

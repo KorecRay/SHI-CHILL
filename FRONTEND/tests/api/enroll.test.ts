@@ -12,6 +12,7 @@ describe('parseEnrollStatus', () => {
         });
         expect(s).toEqual({
             phase: 'phase1',
+            cooldownUntil: null,
             courses: [
                 { courseId: 'a', strategy: 'fcfs', capacity: 50, taken: 33, outcome: 'enrolled', inSchedule: true, held: true },
                 { courseId: 'b', strategy: 'lottery', capacity: 0, taken: 7, outcome: null, inSchedule: true, held: false },
@@ -46,7 +47,7 @@ describe('parseEnrollStatus', () => {
     });
 
     it('survives a non-object body', () => {
-        expect(parseEnrollStatus(null)).toEqual({ phase: 'closed', courses: [] });
+        expect(parseEnrollStatus(null)).toEqual({ phase: 'closed', courses: [], cooldownUntil: null });
     });
 });
 

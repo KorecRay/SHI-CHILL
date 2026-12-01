@@ -72,25 +72,35 @@ export function Schedule({ course }: { course: Course }) {
 }
 
 /** Live seat count: `null` before the first answer arrives, `'unavailable'` when the server could not give one. */
-export type SeatView = { kind: 'fcfs'; taken: number; capacity: number } | { kind: 'lottery'; entries: number } | 'unavailable' | null;
+export type SeatView = { kind: 'fcfs'; taken: number; capacity: number } | { kind: 'lottery'; entries: number; capacity: number } | 'unavailable' | null;
 
 /** `limit` (the catalogue's 限修人數) only fills the capacity before the first live answer. */
 export function Enrollment({ seats, limit, authCodes }: { seats: SeatView; limit?: number; authCodes?: number }) {
   if (seats === 'unavailable') {
     return <div className={`${surface} px-3 py-3 text-sm ${muted}`}>名額暫時無法取得</div>;
   }
-  const authLine = authCodes !== undefined && authCodes > 0 && <div className={`mt-2 text-xs tabular-nums ${muted}`}>授權碼 {authCodes} 個</div>;
+  const authLine = authCodes !== undefined && <div className={`mt-2 text-xs tabular-nums ${muted}`}>授權碼 {authCodes} 個</div>;
   if (seats?.kind === 'lottery') {
+    // A live capacity of 0 means the endpoint had none; the catalogue limit is the better answer then.
+    const cap = seats.capacity > 0 ? seats.capacity : limit;
+    const over = cap !== undefined && seats.entries > cap;
     return (
       <div className={`${surface} px-3 py-3`}>
         <div className="flex items-baseline justify-between gap-2">
           <div className="tabular-nums">
             <span className={`text-sm ${muted}`}>已登記 </span>
             <span className="text-xl font-semibold">{seats.entries}</span>
-            <span className={`text-sm ${muted}`}> 人</span>
+            <span className={`text-sm ${muted}`}> / 限修 {cap ?? '—'} 人</span>
           </div>
-          <span className={`text-xs ${muted}`}>抽籤</span>
+          <span className={`text-xs ${over ? 'font-medium text-amber-600 dark:text-amber-400' : muted}`}>
+            抽籤{over ? ` · 超額 ${seats.entries - cap} 人` : ''}
+          </span>
         </div>
+        {cap !== undefined && cap > 0 && (
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10">
+            <div className={`h-full rounded-full ${over ? 'bg-amber-500' : 'bg-sky-500'}`} style={{ width: `${Math.min(100, (seats.entries / cap) * 100)}%` }} />
+          </div>
+        )}
         {authLine}
       </div>
     );

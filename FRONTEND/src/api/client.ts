@@ -18,7 +18,7 @@ export function configureClient(opts: { isSignedIn: () => boolean; onUnauthorize
 }
 
 export async function request(
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     path: string,
     opts: { query?: Record<string, string | number | undefined>; body?: unknown } = {},
 ): Promise<unknown> {

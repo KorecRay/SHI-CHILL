@@ -54,19 +54,31 @@ if (process.argv.includes('--check-persisted')) {
 }
 
 const email = `smoke_${Date.now()}@ntnu.edu.tw`;
+// Fake but well-formed student IDs, unique per run: 4 + 7 digits + S.
+let sidSeq = 0;
+const newStudentId = () => `4${String((Date.now() * 10 + sidSeq++) % 10_000_000).padStart(7, '0')}S`;
+const studentId = newStudentId();
 const password = 'correct-horse';
 
-const reg = await call('POST', '/api/auth/register', { body: { email, password, name: '測試', majorDept: '資工系（學）' } });
+const reg = await call('POST', '/api/auth/register', {
+  body: { email, password, name: '測試', majorDept: '資工系（學）', studentId: studentId.toLowerCase() },
+});
 assert.equal(reg.status, 201, 'register');
 const session = sessionOf(reg);
 assert.equal(reg.data.token, undefined, 'token never appears in the body');
 assert.equal(reg.data.user.majorDept, '資工系（學）');
+assert.equal(reg.data.user.studentId, studentId, 'student ID is stored uppercase');
+const regWith = (body: Record<string, unknown>) => call('POST', '/api/auth/register', { body: { password, name: 'x', majorDept: 'y', ...body } });
+assert.equal((await regWith({ email: `bad_${Date.now()}@ntnu.edu.tw`, studentId: '41547002' })).status, 400, 'malformed student ID is 400');
+const dupSid = await regWith({ email: `dup_${Date.now()}@ntnu.edu.tw`, studentId });
+assert.deepEqual([dupSid.status, dupSid.data.error], [409, '學號已被使用'], 'duplicate student ID is 409');
 
-assert.equal((await call('POST', '/api/auth/register', { body: { email: email.toUpperCase(), password, name: 'x', majorDept: 'y' } })).status, 409, 'duplicate email is 409, case-insensitive');
-assert.equal((await call('POST', '/api/auth/register', { body: { email: 'a@b.c', password: 'short', name: 'x', majorDept: 'y' } })).status, 400, 'short password is 400');
+assert.equal((await regWith({ email: email.toUpperCase(), studentId: newStudentId() })).status, 409, 'duplicate email is 409, case-insensitive');
+assert.equal((await regWith({ email: 'a@b.c', password: 'short', studentId: newStudentId() })).status, 400, 'short password is 400');
 assert.equal((await call('POST', '/api/auth/login', { body: { email, password: 'wrong-password' } })).status, 401, 'wrong password is 401');
 assert.equal((await call('POST', '/api/auth/login', { body: { email, password } })).status, 200, 'login');
-assert.equal((await call('GET', '/api/auth/me', { session })).data.user.email, email, 'me');
+const me = (await call('GET', '/api/auth/me', { session })).data.user;
+assert.deepEqual([me.email, me.studentId], [email, studentId], 'me carries the student ID');
 assert.equal((await call('GET', '/api/auth/me', { session: session + 'x' })).status, 401, 'tampered token is 401');
 
 const second = sessionOf(await call('POST', '/api/auth/login', { body: { email, password } }));
@@ -177,7 +189,9 @@ const emptyGeneral = (await call('GET', `/api/enroll/seats?semester=${SEM}&ids=$
     (s: { lotteryEntries: number }) => s.lotteryEntries === 0,
 );
 assert.ok(emptyGeneral, 'found a 通識 course with no lottery entries');
-const expectedGeneral = { closed: null, phase1: 'lottery', phase2: 'fcfs' }[status.data.phase as 'closed' | 'phase1' | 'phase2'];
+const expectedGeneral = { closed: null, phase1: 'lottery', lottery: null, phase2: 'fcfs' }[
+    status.data.phase as 'closed' | 'phase1' | 'lottery' | 'phase2'
+];
 assert.equal(emptyGeneral.strategy, expectedGeneral, `unregistered 通識 course has strategy ${expectedGeneral} in ${status.data.phase}`);
 assert.equal(
     (await call('GET', `/api/enroll/seats?semester=${SEM}&ids=${Array.from({ length: 101 }, (_, i) => `x${i}`).join(',')}`)).status,
@@ -186,44 +200,191 @@ assert.equal(
 );
 assert.ok(!('選修人數' in picked.data[0].raw), 'raw no longer carries the frozen 選修人數');
 
-// The original bug: a course removed from the schedule kept its seat. Submitting now syncs the schedule and drops it.
-// A separate user, so the main user's schedule stays at version 1 for --check-persisted.
-if (status.data.phase === 'closed') {
-    console.log('enroll drop scenario skipped: phase is closed');
+// Admin console. A student session never counts as an admin.
+assert.equal((await call('GET', `/api/admin/overview?semester=${SEM}`, { session })).status, 401, 'student session gets 401 on admin APIs');
+assert.equal((await call('GET', '/api/admin/me', { session })).status, 401, 'student session is not an admin');
+
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+    console.log('admin and enroll scenarios skipped: set ADMIN_USERNAME and ADMIN_PASSWORD (a local admin from create-admin)');
 } else {
-    const DROP_ID = '2689'; // 選修 with plenty of seats: fcfs in phase1 and phase2.
-    const dropper = sessionOf(
-        await call('POST', '/api/auth/register', {
-            body: { email: `drop_${Date.now()}@ntnu.edu.tw`, password, name: '退選', majorDept: '資工系（學）' },
-        }),
-    );
+    const badAdmin = await call('POST', '/api/admin/login', { body: { username: ADMIN_USERNAME, password: ADMIN_PASSWORD + 'x' } });
+    assert.equal(badAdmin.status, 401, 'wrong admin password is 401');
+    const adminLogin = await call('POST', '/api/admin/login', { body: { username: ADMIN_USERNAME, password: ADMIN_PASSWORD } });
+    assert.equal(adminLogin.status, 200, 'admin login');
+    const adminCookie = adminLogin.headers.get('set-cookie') ?? '';
+    assert.match(adminCookie, /^__Host-admin_session=[0-9a-f]{64};/, 'admin cookie is separate from the student one');
+    const admin = adminCookie.slice(0, adminCookie.indexOf(';'));
+    assert.equal((await call('GET', '/api/admin/me', { session: admin })).data.admin.username, ADMIN_USERNAME, 'admin me');
+    assert.equal((await call('GET', `/api/enroll/status?semester=${SEM}`, { session: admin })).status, 401, 'admin session is not a student');
+
+    const adminCall = (method: string, path: string, body?: unknown) => call(method, path, { session: admin, body });
+    const before = (await adminCall('GET', `/api/admin/overview?semester=${SEM}`)).data;
+    // The smoke run draws and undoes; an existing draw would be wiped, so it refuses to start on one.
+    assert.equal(before.lottery, null, 'no lottery draw before the run (undo it first)');
+    const setPhase = (phase: string) => adminCall('PUT', `/api/admin/phase?semester=${SEM}`, { phase });
+    const setCooldown = (minutes: number) => adminCall('PUT', `/api/admin/cooldown?semester=${SEM}`, { minutes });
+
+    assert.equal((await setPhase('lottery')).status, 200, 'admin switches to the lottery phase');
+    assert.equal((await call('GET', `/api/enroll/status?semester=${SEM}`, { session })).data.phase, 'lottery', 'students see the new phase');
+    assert.equal((await setPhase('nope')).status, 400, 'unknown phase is 400');
+    assert.equal((await setCooldown(121)).status, 400, 'cooldown above 120 minutes is 400');
+    assert.equal((await setPhase('phase1')).status, 200, 'admin switches to phase1');
+    assert.equal((await setCooldown(0)).status, 200, 'cooldown 0 turns it off');
+
+    // The original bug: a course removed from the schedule kept its seat. Submitting now syncs the schedule and drops it.
+    // Separate users, so the main user's schedule stays at version 1 for --check-persisted.
+    const DROP_ID = '2689'; // 選修 with plenty of seats: fcfs in phase1.
+    const register = async (prefix: string) =>
+        sessionOf(await regWith({ email: `${prefix}_${Date.now()}@ntnu.edu.tw`, name: prefix, majorDept: '資工系（學）', studentId: newStudentId() }));
+    const dropper = await register('drop');
     const takenOf = async () => (await call('GET', `/api/enroll/seats?semester=${SEM}&ids=${DROP_ID}`)).data[0].taken as number;
-    const save = async (ids: string[], baseVersion: number) =>
-        assert.equal((await call('PUT', '/api/schedule', { session: dropper, body: { ...doc(ids, baseVersion), holdingCourseIds: [] } })).status, 200);
+    const saveFor = async (who: string, ids: string[], baseVersion: number) =>
+        assert.equal((await call('PUT', '/api/schedule', { session: who, body: { ...doc(ids, baseVersion), holdingCourseIds: [] } })).status, 200);
+    const submit = (who: string) => call('POST', '/api/enroll', { session: who, body: { semester: SEM } });
     const statusRow = async () =>
         (await call('GET', `/api/enroll/status?semester=${SEM}`, { session: dropper })).data.courses.find(
             (s: { courseId: string }) => s.courseId === DROP_ID,
         );
 
-    assert.equal((await call('POST', '/api/enroll', { session: dropper, body: { semester: SEM } })).status, 400, 'empty schedule holding nothing is 400');
-    await save([DROP_ID], 0);
-    const added = await call('POST', '/api/enroll', { session: dropper, body: { semester: SEM } });
+    assert.equal((await submit(dropper)).status, 400, 'empty schedule holding nothing is 400');
+    await saveFor(dropper, [DROP_ID], 0);
+    const added = await submit(dropper);
     assert.equal(added.data.results[0].outcome, 'enrolled', 'grabbed the seat');
     const takenWhileHeld = await takenOf();
 
-    await save([], 1);
+    await saveFor(dropper, [], 1);
     const pending = await statusRow();
     assert.deepEqual([pending?.inSchedule, pending?.held], [false, true], 'removed from schedule but still held: pending drop');
     assert.equal(await takenOf(), takenWhileHeld, 'saving the schedule alone does not release the seat');
 
-    const synced = await call('POST', '/api/enroll', { session: dropper, body: { semester: SEM } });
-    assert.equal(synced.status, 200, 'empty schedule still submits while holding a course');
+    const synced = await submit(dropper);
+    assert.equal(synced.status, 200, 'empty schedule still submits while holding a course (cooldown 0 never blocks)');
     const dropped = synced.data.results.find((r: { courseId: string }) => r.courseId === DROP_ID);
     assert.equal(dropped?.outcome, 'dropped', 'submit drops the course');
     assert.ok(dropped.name, 'dropped result carries the course name');
     assert.equal(await takenOf(), takenWhileHeld - 1, 'drop releases the seat');
     assert.equal(await statusRow(), undefined, 'neither scheduled nor held: gone from status');
+
+    // Cooldown: a second accepted submit within the window is refused with 429 and the time it ends.
+    assert.equal((await setCooldown(10)).status, 200, 'cooldown set to 10 minutes');
+    const cooler = await register('cool');
+    const coolerSid = (await call('GET', '/api/auth/me', { session: cooler })).data.user.studentId as string;
+    // A 通識 course nobody registered for: lottery in phase1, so its pool holds only this user.
+    const LOTTERY_ID = emptyGeneral.courseId as string;
+    await saveFor(cooler, [LOTTERY_ID], 0);
+    assert.equal((await submit(cooler)).data.results[0].outcome, 'lottery_registered', 'registered for the lottery');
+    const blocked = await submit(cooler);
+    assert.equal(blocked.status, 429, 'second submit inside the cooldown is 429');
+    assert.equal(blocked.data.error, '送出太頻繁');
+    assert.ok(blocked.data.cooldownUntil > Date.now(), '429 says when the cooldown ends');
+    const coolStatus = (await call('GET', `/api/enroll/status?semester=${SEM}`, { session: cooler })).data;
+    assert.equal(coolStatus.cooldownUntil, blocked.data.cooldownUntil, 'status carries the same cooldownUntil');
+
+    const roster = (await adminCall('GET', `/api/admin/courses/${LOTTERY_ID}/roster?semester=${SEM}&limit=10`)).data;
+    assert.equal(roster.total, 1, 'the lottery pool holds only this user');
+    assert.deepEqual([roster.items[0].studentId, roster.items[0].majorDept], [coolerSid, '資工系（學）'], 'roster carries the student ID');
+    const lotteryCourses = (await adminCall('GET', `/api/admin/courses?semester=${SEM}&kind=lottery&limit=10`)).data;
+    assert.ok(lotteryCourses.items.length <= 10 && lotteryCourses.total >= 1, 'lottery pools are listed, paged');
+    const lookup = (await adminCall('GET', `/api/admin/students/${coolerSid.toLowerCase()}?semester=${SEM}`)).data;
+    assert.deepEqual(lookup.holdings.map((h: { courseId: string }) => h.courseId), [LOTTERY_ID], 'student lookup by ID shows holdings');
+    assert.ok(lookup.lastSubmitAt, 'student lookup shows the last submit time');
+    assert.equal((await adminCall('GET', `/api/admin/students/49999999Z?semester=${SEM}`)).status, 404, 'unknown student ID is 404');
+    assert.ok(lookup.holdings[0].code, 'student lookup carries the course code');
+    const listed = lotteryCourses.items[0];
+    assert.ok(listed.code && listed.serial === listed.courseId && 'dept' in listed, 'course lists carry code, serial and dept');
+
+    // Lottery draw and undo. The draw covers every local entry; undo puts them all back to pending.
+    const resultsOf = async (who: string) => (await call('GET', `/api/enroll/results?semester=${SEM}`, { session: who })).data;
+    const myRow = async () => (await resultsOf(cooler)).items.find((r: { courseId: string }) => r.courseId === LOTTERY_ID);
+    const draw = () => adminCall('POST', `/api/admin/lottery/draw?semester=${SEM}`);
+    const pendingRow = await myRow();
+    assert.deepEqual([pendingRow?.kind, pendingRow?.outcome], ['lottery', 'pending'], 'before the draw the entry is pending');
+    assert.ok(pendingRow.code && pendingRow.name, 'results carry the course code and name');
+    assert.equal((await resultsOf(cooler)).drawnAt, null, 'nothing drawn yet');
+    assert.equal((await draw()).status, 409, 'drawing outside the lottery phase is 409');
+
+    assert.equal((await setPhase('lottery')).status, 200);
+    const drawn = await draw();
+    assert.equal(drawn.status, 200, 'admin draws the lottery');
+    assert.ok(drawn.data.entries >= 1 && drawn.data.winners <= drawn.data.entries, 'draw reports entries and winners');
+    assert.equal((await draw()).status, 409, 'drawing twice is 409');
+    assert.equal((await adminCall('GET', `/api/admin/lottery?semester=${SEM}`)).data.drawId, drawn.data.drawId, 'lottery status shows the draw');
+    const overview = (await adminCall('GET', `/api/admin/overview?semester=${SEM}`)).data;
+    assert.equal(overview.lottery?.drawId, drawn.data.drawId, 'overview shows the draw');
+    assert.ok(overview.load && typeof overview.lotteryCourses === 'number', 'overview carries load and lotteryCourses');
+
+    const drawnRow = await myRow();
+    assert.ok(['won', 'lost'].includes(drawnRow?.outcome), 'after the draw the entry is won or lost');
+    assert.ok((await resultsOf(cooler)).drawnAt, 'results carry the draw time');
+    const drawnRoster = (await adminCall('GET', `/api/admin/courses/${LOTTERY_ID}/roster?semester=${SEM}&limit=10`)).data;
+    assert.equal(drawnRoster.items[0].won, drawnRow.outcome === 'won', 'roster marks the same result');
+    console.log(`lottery: ${drawn.data.entries} entries in ${drawn.data.courses} courses, ${drawn.data.winners} won; smoke user ${drawnRow.outcome}`);
+
+    assert.equal((await setPhase('phase1')).status, 409, 'back to phase1 without undoing is 409');
+    assert.equal((await setPhase('phase2')).status, 400, 'phase2 is not open yet');
+    const undone = await adminCall('DELETE', `/api/admin/lottery?semester=${SEM}`);
+    assert.equal(undone.data.deleted, drawn.data.entries, 'undo deletes every result');
+    assert.equal((await adminCall('GET', `/api/admin/overview?semester=${SEM}`)).data.phase, 'phase1', 'undo goes back to phase1');
+    assert.equal((await adminCall('GET', `/api/admin/lottery?semester=${SEM}`)).data, null, 'no draw after undo');
+    assert.equal((await myRow())?.outcome, 'pending', 'after undo the entry is pending again');
+    assert.equal((await adminCall('GET', `/api/admin/courses/${LOTTERY_ID}/roster?semester=${SEM}&limit=10`)).data.items[0].won, undefined);
+    const lotteryAudit = (await adminCall('GET', '/api/admin/audit?limit=10')).data.items.map((a: { action: string }) => a.action);
+    assert.ok(lotteryAudit.includes('draw_lottery') && lotteryAudit.includes('undo_lottery'), 'audit records the draw and the undo');
+
+    // Clean up: cooldown off, then the cooler drops the lottery entry so the next run finds an empty course again.
+    assert.equal((await setCooldown(0)).status, 200);
+    await saveFor(cooler, [], 1);
+    assert.equal((await submit(cooler)).status, 200, 'cooldown 0 lets the same user submit again');
+
+    const audit = (await adminCall('GET', '/api/admin/audit?limit=10')).data;
+    assert.ok(audit.items.length <= 10, 'audit is paged');
+    assert.ok(
+        audit.items.some(
+            (a: { admin: string; action: string; detail: { to?: string } }) =>
+                a.admin === ADMIN_USERNAME && a.action === 'set_phase' && a.detail.to === 'phase1',
+        ),
+        'audit records the phase switch with the admin',
+    );
+
+    await setPhase(before.phase);
+    await setCooldown(before.cooldownMinutes);
+    assert.equal((await call('POST', '/api/admin/logout', { session: admin })).status, 200, 'admin logout');
+    assert.equal((await call('GET', '/api/admin/me', { session: admin })).status, 401, 'admin session revoked');
 }
+
+const map = await call('GET', `/api/curriculum?dept=${encodeURIComponent('資工系（學）')}`);
+assert.equal(map.status, 200, 'curriculum needs no login');
+assert.equal(map.data.deptCode, 'SU47', 'department name maps to the curriculum dept_code');
+assert.deepEqual(
+    map.data.required,
+    { common: 32, deptRequired: 15, deptElective: 54, free: 27, total: 128 },
+    '資工 115 graduation credits',
+);
+assert.ok(map.data.courses.some((c: { code: string; section: string }) => c.code === 'CSU0001' && c.section === 'dept_required'), 'map lists its courses');
+assert.ok(map.data.commonGroups.length > 0, 'map carries the common-required groups');
+const noMap = await call('GET', `/api/curriculum?dept=${encodeURIComponent('不存在系')}`);
+assert.equal(noMap.status, 404, 'unknown department has no map');
+assert.equal(noMap.data.error, '此系所目前沒有修課地圖');
+
+assert.equal((await call('GET', '/api/credits')).status, 401, 'credits need auth');
+assert.deepEqual((await call('GET', '/api/credits', { session })).data, { takenCodes: [], custom: [], version: 0 }, 'no credit record yet');
+const record = { takenCodes: ['CSU0001', 'CSU0013'], custom: [{ id: 'c1', name: '網球', credits: 2, bucket: 'free' }] };
+const savedCredits = await call('PUT', '/api/credits', { session, body: { ...record, baseVersion: 0 } });
+assert.deepEqual([savedCredits.status, savedCredits.data.version], [200, 1], 'credits saved');
+assert.deepEqual((await call('GET', '/api/credits', { session })).data, { ...record, version: 1 }, 'credits read back unchanged');
+const staleCredits = await call('PUT', '/api/credits', { session, body: { takenCodes: [], custom: [], baseVersion: 0 } });
+assert.equal(staleCredits.status, 409, 'stale credits baseVersion is 409');
+assert.deepEqual(staleCredits.data.current, { ...record, version: 1 }, '409 returns the newer credit record');
+const badBucket = { ...record, custom: [{ id: 'c2', name: 'x', credits: 2, bucket: 'other' }], baseVersion: 1 };
+assert.equal((await call('PUT', '/api/credits', { session, body: badBucket })).status, 400, 'unknown bucket is 400');
+const slotted = { takenCodes: [], custom: [{ id: 'c3', name: '中文閱讀與思辨', credits: 2, bucket: 'common', slot: 'chinese' }] };
+const savedSlot = await call('PUT', '/api/credits', { session, body: { ...slotted, baseVersion: 1 } });
+assert.equal(savedSlot.status, 200, 'common slot saved');
+assert.deepEqual((await call('GET', '/api/credits', { session })).data.custom, slotted.custom, 'common slot read back');
+const badSlot = { takenCodes: [], custom: [{ id: 'c4', name: 'x', credits: 2, bucket: 'common', slot: 'ge:moon' }], baseVersion: 2 };
+assert.equal((await call('PUT', '/api/credits', { session, body: badSlot })).status, 400, 'unknown common slot is 400');
 
 const pre = await fetch(BASE + '/api/schedule', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'PUT' } });
 assert.equal(pre.headers.get('access-control-allow-origin'), null, 'no CORS grant for other origins');

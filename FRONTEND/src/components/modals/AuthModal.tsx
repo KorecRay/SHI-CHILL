@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { isStudentId } from '../../api/auth';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useScheduleStore } from '../../stores/scheduleStore';
@@ -20,6 +21,7 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
     const [password, setPassword] = useState('');
     const [name, setName] = useState('');
     const [majorDept, setMajorDept] = useState('');
+    const [studentId, setStudentId] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
 
@@ -31,6 +33,10 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
 
     const submit = async (e: FormEvent) => {
         e.preventDefault();
+        if (mode === 'register' && !isStudentId(studentId)) {
+            setError('學號格式錯誤，例如 41547002S');
+            return;
+        }
         if (mode === 'register' && !majorDept) {
             setError('請選擇主修系所');
             return;
@@ -40,7 +46,7 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
         try {
             if (mode === 'login') await login(email, password);
             else {
-                await register({ email, password, name, majorDept });
+                await register({ email, password, name, majorDept, studentId });
                 useScheduleStore.getState().setMajorDept(majorDept);
             }
             onClose();
@@ -65,7 +71,30 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                     }}
                 />
                 {mode === 'register' && (
-                    <input className={FIELD} placeholder="姓名" value={name} onChange={(e) => setName(e.target.value)} required />
+                    <>
+                        <input className={FIELD} placeholder="姓名" value={name} onChange={(e) => setName(e.target.value)} required />
+                        <div>
+                            <input
+                                className={`${FIELD} uppercase placeholder:normal-case`}
+                                placeholder="學號"
+                                aria-label="學號"
+                                aria-describedby="student-id-hint"
+                                autoComplete="off"
+                                spellCheck={false}
+                                maxLength={9}
+                                value={studentId}
+                                onChange={(e) => setStudentId(e.target.value)}
+                                aria-invalid={studentId !== '' && !isStudentId(studentId)}
+                                required
+                            />
+                            <p
+                                id="student-id-hint"
+                                className={`mt-1 px-1 text-xs ${studentId !== '' && !isStudentId(studentId) ? 'text-rose-500' : 'text-slate-600 dark:text-slate-400'}`}
+                            >
+                                例 41547002S（學制＋入學年＋系所＋流水號＋字母）
+                            </p>
+                        </div>
+                    </>
                 )}
                 <input
                     className={FIELD}

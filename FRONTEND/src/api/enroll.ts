@@ -1,5 +1,6 @@
 import {
   COURSE_OUTCOMES,
+  RESULT_OUTCOMES,
   holdsFromOutcome,
   ENROLL_PHASES,
   STRATEGIES,
@@ -8,10 +9,12 @@ import {
   type EnrollPhase,
   type EnrollResponse,
   type EnrollResult,
+  type EnrollResultRow,
+  type EnrollResults,
   type EnrollStatus,
   type Strategy,
 } from '../domain/enroll';
-import { isRecord, request } from './client';
+import { ApiError, isRecord, request } from './client';
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined =>
   typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T) : undefined;
@@ -23,12 +26,15 @@ const parseStrategy = (v: unknown): Strategy | null => oneOf(STRATEGIES, v) ?? n
 const parseOutcome = (v: unknown): CourseOutcome | 'unknown' | null =>
   v === null || v === undefined ? null : (oneOf(COURSE_OUTCOMES, v) ?? 'unknown');
 const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
+/** A positive epoch-ms timestamp, else null. */
+export const parseTimestamp = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
 const records = (v: unknown) => (Array.isArray(v) ? v.filter(isRecord) : []).filter((r) => typeof r.courseId === 'string');
 
 export function parseEnrollStatus(v: unknown): EnrollStatus {
   const r = isRecord(v) ? v : {};
   return {
     phase: parsePhase(r.phase),
+    cooldownUntil: parseTimestamp(r.cooldownUntil),
     courses: records(r.courses).map((c): EnrollCourseStatus => {
       const outcome = parseOutcome(c.outcome);
       return {
@@ -65,8 +71,26 @@ export async function getEnrollStatus(semester: string): Promise<EnrollStatus> {
   return parseEnrollStatus(await request('GET', '/api/enroll/status', { query: { semester } }));
 }
 
+/** Thrown for HTTP 429: this student submitted recently and must wait until `cooldownUntil`. */
+export class CooldownError extends Error {
+  constructor(
+    message: string,
+    public readonly cooldownUntil: number | null,
+  ) {
+    super(message);
+    this.name = 'CooldownError';
+  }
+}
+
 export async function submitEnroll(semester: string): Promise<EnrollResponse> {
-  return parseEnrollResponse(await request('POST', '/api/enroll', { body: { semester } }));
+  try {
+    return parseEnrollResponse(await request('POST', '/api/enroll', { body: { semester } }));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 429) {
+      throw new CooldownError(e.message, isRecord(e.data) ? parseTimestamp(e.data.cooldownUntil) : null);
+    }
+    throw e;
+  }
 }
 
 export interface LiveSeats {
@@ -123,4 +147,25 @@ export function poll<T>(load: () => Promise<T>, onResult: (r: PollResult<T>) => 
     stopped = true;
     if (timer) clearTimeout(timer);
   };
+}
+
+export function parseEnrollResults(v: unknown): EnrollResults {
+  const r = isRecord(v) ? v : {};
+  return {
+    phase: parsePhase(r.phase),
+    drawnAt: parseTimestamp(r.drawnAt),
+    items: records(r.items).map(
+      (c): EnrollResultRow => ({
+        courseId: c.courseId as string,
+        code: typeof c.code === 'string' ? c.code : '',
+        name: typeof c.name === 'string' ? c.name : '',
+        kind: c.kind === 'lottery' ? 'lottery' : 'fcfs',
+        outcome: oneOf(RESULT_OUTCOMES, c.outcome) ?? 'unknown',
+      }),
+    ),
+  };
+}
+
+export async function getEnrollResults(semester: string): Promise<EnrollResults> {
+  return parseEnrollResults(await request('GET', '/api/enroll/results', { query: { semester } }));
 }

@@ -6,11 +6,32 @@ import {
     type EnrollPhase,
     type EnrollStatus,
     type Holding,
+    isOpenPhase,
     parseCategory,
     parsePhase,
     strategyFor,
     type Submission,
+    type SubmitResult,
 } from './enrollment/rules';
+import {
+    admit,
+    adminCourses,
+    adminOverview,
+    adminRoster,
+    adminStudent,
+    cooldownUntil,
+    ENROLLMENT_SCHEMA,
+    getCooldown,
+    getHoldings,
+    listLotteryEntries,
+    LoadMeter,
+    type PageOpts,
+    purgeStaleLottery,
+    recordSubmission,
+    type RosterKind,
+    setCooldown,
+    type Sql,
+} from './enrollment/store';
 import type { Env } from './env';
 
 interface Waiting extends Pending {
@@ -42,45 +63,19 @@ export interface CourseSeats {
  */
 export class EnrollmentDO extends DurableObject<Env> {
     private sql: SqlStorage;
+    private store: Sql;
     private buffer: Waiting[] = [];
     private timer: ReturnType<typeof setTimeout> | null = null;
+    private load = new LoadMeter();
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         this.sql = ctx.storage.sql;
-        this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS course_caps (
-        course_id TEXT PRIMARY KEY,
-        category  TEXT NOT NULL,
-        capacity  INTEGER NOT NULL,
-        reserved  INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS seats (
-        course_id  TEXT NOT NULL,
-        user_id    TEXT NOT NULL,
-        pool       TEXT NOT NULL CHECK (pool IN ('reserved', 'general')),
-        ts         INTEGER NOT NULL,
-        request_id TEXT NOT NULL,
-        decided_at INTEGER NOT NULL,
-        PRIMARY KEY (course_id, user_id)
-      );
-      CREATE TABLE IF NOT EXISTS lottery_entries (
-        course_id  TEXT NOT NULL,
-        user_id    TEXT NOT NULL,
-        ts         INTEGER NOT NULL,
-        request_id TEXT NOT NULL,
-        PRIMARY KEY (course_id, user_id)
-      );
-      -- Remembers a 'full' answer so the status survives a page reload.
-      CREATE TABLE IF NOT EXISTS full_marks (
-        course_id TEXT NOT NULL,
-        user_id   TEXT NOT NULL,
-        ts        INTEGER NOT NULL,
-        PRIMARY KEY (course_id, user_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_seats_user ON seats(user_id);
-      CREATE INDEX IF NOT EXISTS idx_lottery_user ON lottery_entries(user_id);`);
+        this.store = {
+            all: <T>(query: string, ...params: (string | number | null)[]) => this.sql.exec(query, ...params).toArray() as T[],
+            script: (sql: string) => void this.sql.exec(sql),
+        };
+        this.store.script(ENROLLMENT_SCHEMA);
     }
 
     getPhase(): EnrollPhase {
@@ -88,18 +83,38 @@ export class EnrollmentDO extends DurableObject<Env> {
         return parsePhase(row?.value) ?? 'closed';
     }
 
-    setPhase(phase: EnrollPhase): void {
+    /** Also clears lottery entries left on courses that phase 1 now serves first come; returns how many went. */
+    setPhase(phase: EnrollPhase): number {
         if (!parsePhase(phase)) throw new Error(`Unknown phase: ${String(phase)}`);
-        this.ctx.storage.transactionSync(() => {
+        return this.ctx.storage.transactionSync(() => {
             this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('phase', ?)`, phase);
             this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('phase_updated_at', ?)`, String(Date.now()));
+            return purgeStaleLottery(this.store);
         });
     }
 
-    /** Resolves once this submission's turn comes; results follow s.courses' order. */
-    submit(s: Submission): Promise<CourseResult[]> {
+    getCooldown(): number {
+        return getCooldown(this.store);
+    }
+
+    setCooldown(ms: number): void {
+        setCooldown(this.store, ms);
+    }
+
+    /**
+     * Resolves once this submission's turn comes; results follow s.courses' order. A user still cooling down is
+     * answered at once with cooldownUntil and never enters the buffer.
+     */
+    submit(s: Submission): Promise<SubmitResult> {
+        const now = Date.now();
+        const pending = this.buffer.find((w) => w.submission.userId === s.userId);
+        const blocked = admit(this.store, this.getPhase(), s.userId, now, pending?.arrivedAt ?? null);
+        if (blocked) {
+            this.load.reject(now);
+            return Promise.resolve(blocked);
+        }
         return new Promise((resolve, reject) => {
-            this.buffer.push({ submission: s, arrivedAt: Date.now(), resolve, reject });
+            this.buffer.push({ submission: s, arrivedAt: now, resolve, reject });
             this.drain();
         });
     }
@@ -113,12 +128,13 @@ export class EnrollmentDO extends DurableObject<Env> {
         const phase = this.getPhase();
         return {
             phase,
+            cooldownUntil: cooldownUntil(this.store, userId, Date.now()),
             courses: courseIds.map((courseId) => {
                 const { seats, lotteryEntries } = this.seatCounts(courseId);
                 const row = this.ledgerRow(courseId, userId);
                 if (!row) return { courseId, taken: 0, outcome: null };
                 const category = parseCategory(row.category);
-                const lottery = phase !== 'closed' && category ? strategyFor(phase, category) === 'lottery' : seats === 0;
+                const lottery = isOpenPhase(phase) && category ? strategyFor(phase, category) === 'lottery' : seats === 0;
                 const outcome: CourseOutcome | null = row.my_seat
                     ? 'enrolled'
                     : row.my_lottery
@@ -133,15 +149,32 @@ export class EnrollmentDO extends DurableObject<Env> {
 
     /** Everything this user holds: seats first, then lottery entries. */
     getHoldings(userId: string): Holding[] {
-        return this.sql
-            .exec<{ course_id: string; kind: Holding['kind'] }>(
-                `SELECT course_id, 'seat' AS kind FROM seats WHERE user_id = ?1
-                 UNION ALL
-                 SELECT course_id, 'lottery' AS kind FROM lottery_entries WHERE user_id = ?1`,
-                userId,
-            )
-            .toArray()
-            .map((r) => ({ courseId: r.course_id, kind: r.kind }));
+        return getHoldings(this.store, userId);
+    }
+
+    adminOverview() {
+        return { ...adminOverview(this.store), load: this.adminLoad() };
+    }
+
+    /** In memory: resets when the DO restarts. */
+    adminLoad() {
+        return this.load.read(Date.now(), this.buffer.length);
+    }
+
+    listLotteryEntries(opts: PageOpts = {}) {
+        return listLotteryEntries(this.store, opts);
+    }
+
+    adminCourses(opts: PageOpts & { kind: RosterKind }) {
+        return adminCourses(this.store, opts);
+    }
+
+    adminRoster(courseId: string, opts: PageOpts & { kind?: RosterKind } = {}) {
+        return adminRoster(this.store, courseId, opts);
+    }
+
+    adminStudent(userId: string) {
+        return adminStudent(this.store, userId);
     }
 
     private seatCounts(courseId: string): CourseSeats {
@@ -163,6 +196,7 @@ export class EnrollmentDO extends DurableObject<Env> {
         for (const w of ready) {
             try {
                 w.resolve(this.decide(w.submission));
+                this.load.accept(w.arrivedAt, Date.now());
             } catch (e) {
                 w.reject(e);
             }
@@ -191,8 +225,12 @@ export class EnrollmentDO extends DurableObject<Env> {
                 myLottery: row.my_lottery === 1,
             });
         }
-        const { results, writes } = allocate(phase, s, ledgers, Date.now(), this.getHoldings(s.userId));
-        this.ctx.storage.transactionSync(() => writes.forEach((w) => this.write(w)));
+        const now = Date.now();
+        const { results, writes } = allocate(phase, s, ledgers, now, this.getHoldings(s.userId));
+        this.ctx.storage.transactionSync(() => {
+            writes.forEach((w) => this.write(w));
+            recordSubmission(this.store, phase, s.userId, s.requestId, now);
+        });
         return results;
     }
 

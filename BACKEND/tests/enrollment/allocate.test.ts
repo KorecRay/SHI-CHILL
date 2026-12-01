@@ -244,3 +244,43 @@ describe('allocate: a submission syncs the schedule, dropping what is no longer 
         assert.deepEqual(book.held('a'), [{ courseId: 'C1', kind: 'seat' }]);
     });
 });
+
+describe('allocate: a held kind that no longer matches the rule is swapped', () => {
+    /** Puts the course and the user's old holding straight into the book, as if stored before the rule changed. */
+    const legacy = (book: Book, c: CourseRow, holder: string, kind: 'seat' | 'lottery') => {
+        book.courses.set(c.courseId, { category: c.category, capacity: c.capacity, reservedSeats: 0 });
+        if (kind === 'seat') book.seats.set(c.courseId, new Map([[holder, 'general' as Pool]]));
+        else book.lottery.set(c.courseId, new Set([holder]));
+    };
+
+    it('lottery entry on a course now first come: the entry goes and the user gets a seat', () => {
+        const book = new Book();
+        const zh = course('0332', '共同', 2);
+        legacy(book, zh, 'u', 'lottery');
+        const { results, writes } = allocate('phase1', sub('u', 1, [zh]), book.ledgers(sub('u', 1, [zh])), 1, book.held('u'));
+        assert.deepEqual(writes.map((w) => w.kind), ['drop_lottery', 'seat']);
+        assert.deepEqual(results.map((r) => [r.outcome, r.strategy]), [['enrolled', 'fcfs']], 'still in the schedule, so not reported as dropped');
+        book.apply(writes);
+        assert.deepEqual(book.held('u'), [{ courseId: '0332', kind: 'seat' }]);
+    });
+
+    it('lottery entry on a now first-come course that is full: the entry still goes, the answer is full', () => {
+        const book = new Book();
+        const zh = course('0333', '共同', 1);
+        legacy(book, zh, 'u', 'lottery');
+        book.submit('phase1', sub('x', 1, [zh]));
+        assert.deepEqual(book.submit('phase1', sub('u', 2, [zh])), ['full']);
+        assert.deepEqual(book.held('u'), []);
+    });
+
+    it('seat on a course now drawn by lottery: the seat is released and the user is registered instead', () => {
+        const book = new Book();
+        const ge = course('G1', '通識', 1);
+        legacy(book, ge, 'u', 'seat');
+        assert.equal(book.taken('G1'), 1);
+        assert.deepEqual(book.submit('phase1', sub('u', 1, [ge])), ['lottery_registered']);
+        assert.equal(book.taken('G1'), 0, 'the seat count goes down');
+        assert.deepEqual(book.held('u'), [{ courseId: 'G1', kind: 'lottery' }]);
+        assert.deepEqual(book.submit('phase1', sub('u', 2, [ge])), ['already_registered'], 'a resubmit changes nothing');
+    });
+});

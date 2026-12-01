@@ -38,6 +38,8 @@ export interface User {
     email: string;
     name: string;
     majorDept: string;
+    /** Empty for accounts the server has not backfilled yet. */
+    studentId: string;
 }
 
 export interface ScheduleSettings {

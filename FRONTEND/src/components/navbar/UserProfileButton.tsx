@@ -52,6 +52,9 @@ export function UserProfileButton() {
                 <div className="absolute right-0 top-10 z-50 w-56 animate-popIn rounded-2xl border border-black/[0.06] bg-white p-3 shadow-xl dark:border-white/10 dark:bg-[#2C2C2E]">
                     <div className="px-1 pb-2">
                         <div className="font-semibold">{user?.name}</div>
+                        <div data-testid="profile-student-id" className="text-xs tabular-nums text-slate-700 dark:text-neutral-300">
+                            學號 {user?.studentId || '尚未設定'}
+                        </div>
                         <div className="truncate text-xs text-slate-700 dark:text-neutral-400">{user?.email}</div>
                         <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">{user?.majorDept}</div>
                     </div>
