@@ -461,8 +461,9 @@ export const adminRoutes = new Hono<AppEnv>()
             }
         }
 
-        let enrolledCount = 0;
-        for (const { u, scheduledCourseIds, takenCodes } of parsed) {
+        // Each account has its own UserDO, and the EnrollmentDO already groups submissions that arrive in one window,
+        // so the batch runs side by side instead of paying that window once per account.
+        const enrolled = await Promise.all(parsed.map(async ({ u, scheduledCourseIds, takenCodes }) => {
             const userDo = c.env.USER_DO.getByName(u.id);
             const curSched = await userDo.getSchedule(semester);
             await userDo.putSchedule(
@@ -492,10 +493,12 @@ export const adminRoutes = new Hono<AppEnv>()
                         ts: Date.now(),
                         courses,
                     });
-                    if (Array.isArray(outcome)) enrolledCount++;
+                    return Array.isArray(outcome);
                 }
             }
-        }
+            return false;
+        }));
+        const enrolledCount = enrolled.filter(Boolean).length;
 
         await db.batch([
             ...batch.map((u) => db.prepare('UPDATE sim_accounts SET promoted_at = ? WHERE id = ?').bind(now, u.id)),

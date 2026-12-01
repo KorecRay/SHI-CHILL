@@ -14,10 +14,11 @@ export const dismissSyncNotice = () => useSyncStatus.setState({ notice: null });
 
 const OVERRIDDEN_NOTICE = '課表已在其他裝置更新，已載入最新版本，這個分頁尚未儲存的修改已捨棄。';
 
-const DEBOUNCE_MS = 1500;
+/** Saves are manual to keep D1 traffic down; the client allows one per window (the server does not enforce it). */
+export const SAVE_COOLDOWN_MS = 10_000;
 const guestKey = (semester: string) => `ntnu.guest.schedule.${semester}`;
 
-let timer: ReturnType<typeof setTimeout> | null = null;
+let lastSaveAt = 0;
 let pending: ScheduleInput | null = null;
 let inFlight: Promise<void> | null = null;
 const versions = new Map<string, number>();
@@ -60,13 +61,18 @@ function apply(doc: ScheduleDoc) {
   void useCatalogStore.getState().ensureCourses(doc.semester, [...doc.scheduledCourseIds, ...doc.holdingCourseIds]);
 }
 
-function clearTimer() {
-  if (timer) clearTimeout(timer);
-  timer = null;
+export const hasUnsavedChanges = () => pending !== null;
+
+/** The save button: refuses inside the cooldown so repeated clicks cannot spam PUTs. */
+export async function saveNow(): Promise<'saved' | 'cooldown' | 'idle'> {
+  if (!pending) return 'idle';
+  if (Date.now() - lastSaveAt < SAVE_COOLDOWN_MS) return 'cooldown';
+  lastSaveAt = Date.now();
+  await flushNow();
+  return 'saved';
 }
 
 export async function flushNow(): Promise<void> {
-  clearTimer();
   // One PUT at a time: each carries the version the previous one returned.
   while (inFlight) await inFlight;
   const doc = pending;
@@ -87,14 +93,11 @@ async function send(doc: ScheduleInput) {
     } else {
       // Another device saved first; its version wins and local unsaved edits for that semester are dropped.
       versions.set(doc.semester, result.current.version);
-      if (pending?.semester === doc.semester) {
-        pending = null;
-        clearTimer();
-      }
+      if (pending?.semester === doc.semester) pending = null;
       if (useScheduleStore.getState().semester === doc.semester) apply(result.current);
       useSyncStatus.setState({ notice: OVERRIDDEN_NOTICE });
     }
-    if (!timer && !pending) setStatus('saved');
+    setStatus(pending ? 'pending' : 'saved');
   } catch {
     pending ??= doc;
     setStatus('error');
@@ -110,8 +113,6 @@ function onLocalChange() {
   }
   pending = input;
   setStatus('pending');
-  clearTimer();
-  timer = setTimeout(() => void flushNow(), DEBOUNCE_MS);
 }
 
 async function load() {
@@ -172,11 +173,17 @@ export function startSyncEngine() {
   useAuthStore.subscribe((s, prev) => {
     if (s.user?.majorDept !== prev.user?.majorDept || s.user?.id !== prev.user?.id) lockMajor();
     if (s.user?.id === prev.user?.id) return;
-    clearTimer();
     pending = null;
     versions.clear();
     dismissSyncNotice();
     void load();
+  });
+
+  // Edits are no longer saved on their own, so leaving with some pending gets the browser's confirm prompt.
+  window.addEventListener('beforeunload', (e) => {
+    if (!pending) return;
+    e.preventDefault();
+    e.returnValue = '';
   });
 
   void load();

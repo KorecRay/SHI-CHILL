@@ -4,6 +4,7 @@ import { ConflictModal } from './ConflictModal';
 import { CourseDetailModal } from './CourseDetailModal';
 import { ExportModal } from './ExportModal';
 import { InfoModal } from './InfoModal';
+import { SaveCooldownModal } from './SaveCooldownModal';
 
 export function Modals() {
     const modal = useUiStore((s) => s.modal);
@@ -15,6 +16,7 @@ export function Modals() {
             {modal?.kind === 'auth' && <AuthModal onClose={close} />}
             {modal?.kind === 'export' && <ExportModal onClose={close} />}
             {modal?.kind === 'info' && <InfoModal onClose={close} />}
+            {modal?.kind === 'saveCooldown' && <SaveCooldownModal onClose={close} />}
             <ConflictModal />
         </>
     );

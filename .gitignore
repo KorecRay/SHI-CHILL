@@ -54,3 +54,6 @@ PLAN/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Added by ggshield
+.cache_ggshield

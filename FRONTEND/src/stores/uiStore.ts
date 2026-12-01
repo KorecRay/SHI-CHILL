@@ -5,7 +5,8 @@ export type ModalState =
     | { kind: 'detail'; courseId: string }
     | { kind: 'auth' }
     | { kind: 'export' }
-    | { kind: 'info' };
+    | { kind: 'info' }
+    | { kind: 'saveCooldown' };
 
 export type Drawer = 'left' | 'right' | null;
 

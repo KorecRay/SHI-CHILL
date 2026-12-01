@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { DAYS, PERIODS } from '../../domain/periods';
 import { PERIOD_IDS, type Day, type Period } from '../../domain/types';
 import { useCatalogStore } from '../../stores/catalogStore';
-import { ChevronDownIcon, SearchIcon, XIcon } from '../ui/icons';
+import { SearchIcon, XIcon } from '../ui/icons';
+import { SearchableSelect } from '../ui/SearchableSelect';
 import { SegmentedControl } from '../ui/SegmentedControl';
 
 const DAY_OPTIONS = [{ key: '', label: '全部' }, ...DAYS.map((d) => ({ key: String(d.id), label: d.label }))];
@@ -18,9 +19,6 @@ const TYPE_OPTIONS = [
 const PERIOD_BUTTON = 'whitespace-nowrap rounded-[10px] py-1 text-xs tabular-nums transition-colors';
 const PERIOD_ON = 'bg-white font-medium text-blue-600 shadow-sm dark:bg-neutral-700 dark:text-blue-400';
 const PERIOD_OFF = 'text-slate-700 hover:bg-black/[0.04] dark:text-neutral-400 dark:hover:bg-white/[0.06]';
-
-const SELECT =
-  'w-full cursor-pointer rounded-xl bg-black/[0.04] px-3 py-2 pr-8 text-sm outline-none focus:ring-2 focus:ring-blue-500/30 dark:bg-white/[0.08]';
 
 export function SearchFilterBar() {
   const filters = useCatalogStore((s) => s.filters);
@@ -55,24 +53,14 @@ export function SearchFilterBar() {
           </button>
         )}
       </label>
-      <div className="relative">
-        <select
-          aria-label="系所"
-          className={SELECT}
-          value={filters.dept}
-          onChange={(e) => setFilters({ dept: e.target.value })}
-        >
-          <option value="" className="bg-white text-slate-900 dark:bg-neutral-800 dark:text-neutral-100">
-            全部系所
-          </option>
-          {depts.map((d) => (
-            <option key={d} value={d} className="bg-white text-slate-900 dark:bg-neutral-800 dark:text-neutral-100">
-              {d}
-            </option>
-          ))}
-        </select>
-        <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-slate-400" />
-      </div>
+      <SearchableSelect
+        ariaLabel="系所"
+        value={filters.dept}
+        options={depts}
+        emptyLabel="全部系所"
+        placeholder="全部系所"
+        onChange={(dept) => setFilters({ dept })}
+      />
       <div className="space-y-1">
         <div className="px-1 text-[11px] text-slate-600 dark:text-slate-400">星期</div>
         <SegmentedControl
