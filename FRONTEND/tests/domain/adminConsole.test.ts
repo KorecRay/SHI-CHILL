@@ -76,7 +76,7 @@ describe('CSV', () => {
 
   it('roster columns match the screen for each kind', () => {
     const ts = new Date(2026, 10, 25, 9, 5, 7).getTime();
-    const row = { userId: 'u', studentId: '41547002S', name: '王, 小明', majorDept: '資工系（學）', pool: 'general' as const, ts, won: null };
+    const row = { userId: 'u', studentId: '41547002S', name: '王, 小明', majorDept: '資工系（學）', pool: 'general' as const, ts, won: null, reason: null };
     expect(rosterColumns('fcfs').head).toEqual(['學號', '姓名', '系所', '名額類型', '搶到時間']);
     expect(rosterColumns('fcfs').cells(row)).toEqual(['41547002S', '王, 小明', '資工系（學）', '一般名額', '2026-11-25 09:05:07']);
     expect(rosterColumns('lottery').head).toEqual(['學號', '姓名', '系所', '登記時間', '抽籤結果']);

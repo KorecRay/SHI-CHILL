@@ -72,7 +72,11 @@ export interface RosterRow {
   ts: number;
   /** Lottery only, after the draw; null before it, after an undo, or for first-come courses. */
   won: boolean | null;
+  /** Why, after the draw: `conflict` = gave the seat up because a higher-priority course holds that period. */
+  reason: DrawReason | null;
 }
+
+export type DrawReason = 'won' | 'lost' | 'conflict';
 
 export interface StudentLookup {
   student: { id: string; studentId: string; email: string; name: string; majorDept: string };
@@ -224,6 +228,7 @@ export const parseRosterRow = (r: Obj, at = 'roster'): RosterRow => {
   if (r.pool !== undefined && r.pool !== null && r.pool !== 'reserved' && r.pool !== 'general') throw new AdminParseError(`${at}.pool`);
   // won exists only for a lottery course after the draw; absent before it or after an undo.
   if (r.won !== undefined && typeof r.won !== 'boolean') throw new AdminParseError(`${at}.won`);
+  if (r.reason !== undefined && r.reason !== 'won' && r.reason !== 'lost' && r.reason !== 'conflict') throw new AdminParseError(`${at}.reason`);
   return {
     userId: reqStr(r, 'userId', at),
     studentId: strOrEmpty(r, 'studentId', at).toUpperCase(),
@@ -232,6 +237,7 @@ export const parseRosterRow = (r: Obj, at = 'roster'): RosterRow => {
     pool: r.pool === 'reserved' || r.pool === 'general' ? r.pool : null,
     ts: reqNum(r, 'ts', at),
     won: typeof r.won === 'boolean' ? r.won : null,
+    reason: r.reason === 'won' || r.reason === 'lost' || r.reason === 'conflict' ? r.reason : null,
   };
 };
 

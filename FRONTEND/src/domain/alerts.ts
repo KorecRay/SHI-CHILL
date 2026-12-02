@@ -1,3 +1,4 @@
+import { overlapPairs, toGridBlocks } from './blocks';
 import { computeCommute, transitionLabel } from './commute';
 import { CREDIT_MAX, CREDIT_MIN, classify, creditLoad } from './credits';
 import { PERIODS, dayLabel } from './periods';
@@ -147,6 +148,22 @@ export const ALERT_RULES: AlertRule[] = [
                           level: 'advisory',
                           title: `${floating.length} 門課沒有固定時間`,
                           detail: floating.map((c) => c.name).join('、'),
+                      },
+                  ]
+                : [];
+        },
+    },
+    {
+        key: 'overlap',
+        check: ({ courses }) => {
+            const pairs = overlapPairs(toGridBlocks(courses));
+            return pairs.length > 0
+                ? [
+                      {
+                          id: 'overlap',
+                          level: 'caution',
+                          title: `${pairs.length} 組課程時間重疊，選課時依優先順序處理`,
+                          detail: pairs.map(([a, b]) => `${a.name}／${b.name}`).join('、'),
                       },
                   ]
                 : [];

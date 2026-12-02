@@ -267,6 +267,18 @@ if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
     assert.equal(await takenOf(), takenWhileHeld - 1, 'drop releases the seat');
     assert.equal(await statusRow(), undefined, 'neither scheduled nor held: gone from status');
 
+    // Overlap: two 選修 (fcfs) courses that both meet Saturday periods 1-3; the second in schedule order is refused.
+    const [FIRST_ID, CLASH_ID] = ['0004', '0006'];
+    const clasher = await register('clash');
+    const clashTaken = async () => (await call('GET', `/api/enroll/seats?semester=${SEM}&ids=${CLASH_ID}`)).data[0].taken as number;
+    const clashBefore = await clashTaken();
+    await saveFor(clasher, [FIRST_ID, CLASH_ID], 0);
+    const clash = (await submit(clasher)).data.results.map((r: { outcome: string }) => r.outcome);
+    assert.deepEqual(clash, ['enrolled', 'conflict'], 'the overlapping first-come course is a conflict');
+    assert.equal(await clashTaken(), clashBefore, 'a conflict takes no seat');
+    await saveFor(clasher, [], 1);
+    assert.equal((await submit(clasher)).status, 200, 'clean up the overlap user');
+
     // Cooldown: a second accepted submit within the window is refused with 429 and the time it ends.
     assert.equal((await setCooldown(10)).status, 200, 'cooldown set to 10 minutes');
     const cooler = await register('cool');

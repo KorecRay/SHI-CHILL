@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { getEnrollResults } from '../../api/enroll';
-import { PHASE_VIEW, RESULT_VIEW, type EnrollResultRow, type EnrollResults } from '../../domain/enroll';
+import { PHASE_VIEW, resultView, type EnrollResultRow, type EnrollResults } from '../../domain/enroll';
 import { useAuthStore } from '../../stores/authStore';
 import { useScheduleStore } from '../../stores/scheduleStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -32,7 +32,7 @@ function ResultList({ title, rows, empty }: { title: string; rows: EnrollResultR
       ) : (
         <ul className="divide-y divide-black/[0.05] overflow-hidden rounded-2xl border border-black/[0.06] dark:divide-white/[0.06] dark:border-white/[0.08]">
           {rows.map((r) => {
-            const view = RESULT_VIEW[r.outcome];
+            const view = resultView(r);
             return (
               <li key={r.courseId} data-testid="result-row" data-outcome={r.outcome} className="flex items-center gap-3 px-4 py-2.5">
                 <div className="min-w-0 flex-1">

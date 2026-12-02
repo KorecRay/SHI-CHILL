@@ -1,3 +1,5 @@
+import { overlaps, type Slot, slotKey } from './rules';
+
 /** Returns a uniformly random integer in [0, bound). */
 export type Rng = (bound: number) => number;
 
@@ -51,4 +53,69 @@ export function drawLottery(entries: readonly LotteryEntry[], seats: ReadonlyMap
         }
     }
     return entries.map((e, i) => ({ courseId: e.courseId, userId: e.userId, won: won[i]! }));
+}
+
+export type LotteryReason = 'won' | 'lost' | 'conflict';
+
+export interface PriorityDrawInput {
+    entries: readonly LotteryEntry[];
+    seats: ReadonlyMap<string, number>;
+    slots: ReadonlyMap<string, readonly Slot[]>;
+    category: ReadonlyMap<string, '體育' | '通識'>;
+    /** First-come seats each user already holds, as periods. */
+    held: ReadonlyMap<string, readonly Slot[]>;
+}
+
+/** Drawn first to last; a course without a known category goes after these. Same rank: by courseId. */
+const PRIORITY = ['體育', '通識'] as const;
+
+/**
+ * Each course shuffles its entries into a waiting list. Courses are then filled by priority: walking down the list,
+ * someone whose taken periods (first-come seats, then courses already won) overlap the course is marked conflict and
+ * skipped, so the seat goes to the next one. Nobody ever wins two overlapping courses. Results follow `entries`' order.
+ */
+export function drawWithPriority(input: PriorityDrawInput, rng: Rng = cryptoRng): { courseId: string; userId: string; reason: LotteryReason }[] {
+    const byCourse = new Map<string, number[]>();
+    input.entries.forEach((e, i) => {
+        const list = byCourse.get(e.courseId);
+        if (list) list.push(i);
+        else byCourse.set(e.courseId, [i]);
+    });
+
+    const taken = new Map<string, Set<string>>();
+    const takenBy = (userId: string) => {
+        let set = taken.get(userId);
+        if (!set) taken.set(userId, (set = new Set((input.held.get(userId) ?? []).map(slotKey))));
+        return set;
+    };
+
+    const rank = (courseId: string) => {
+        const r = PRIORITY.indexOf(input.category.get(courseId)!);
+        return r === -1 ? PRIORITY.length : r;
+    };
+    const order = [...byCourse.keys()].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+
+    const reason = new Array<LotteryReason>(input.entries.length).fill('lost');
+    for (const courseId of order) {
+        const list = byCourse.get(courseId)!;
+        // Full Fisher-Yates: the whole list is a waiting order, not just the first N.
+        for (let k = list.length - 1; k > 0; k -= 1) {
+            const j = rng(k + 1);
+            [list[k], list[j]] = [list[j]!, list[k]!];
+        }
+        const courseSlots = input.slots.get(courseId) ?? [];
+        let left = Math.max(0, Math.floor(input.seats.get(courseId) ?? 0));
+        for (const i of list) {
+            if (left === 0) break;
+            const mine = takenBy(input.entries[i]!.userId);
+            if (overlaps(courseSlots, mine)) {
+                reason[i] = 'conflict';
+                continue;
+            }
+            reason[i] = 'won';
+            courseSlots.forEach((s) => mine.add(slotKey(s)));
+            left -= 1;
+        }
+    }
+    return input.entries.map((e, i) => ({ courseId: e.courseId, userId: e.userId, reason: reason[i]! }));
 }

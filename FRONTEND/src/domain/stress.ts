@@ -1,3 +1,4 @@
+import { withoutOverlaps } from './blocks';
 import type { Course, CourseRating } from './types';
 
 export interface StressContext {
@@ -97,8 +98,12 @@ export function stressTier(score: number): StressTier {
     return STRESS_TIERS.find((t) => score < t.below) ?? STRESS_TIERS[STRESS_TIERS.length - 1]!;
 }
 
-export function computeStress(ctx: StressContext): StressResult | null {
-    if (ctx.courses.length === 0) return null;
+export function computeStress(input: StressContext): StressResult | null {
+    if (input.courses.length === 0) return null;
+    // Overlapping courses count once (the first): the later ones' credits and ratings are left out.
+    const kept = withoutOverlaps(input.courses);
+    const droppedCredits = input.courses.filter((c) => !kept.includes(c)).reduce((n, c) => n + c.credits, 0);
+    const ctx: StressContext = { ...input, courses: kept, totalCredits: input.totalCredits - droppedCredits };
     const base = creditStress(ctx.totalCredits);
     const ratings = RATING_FACTORS.flatMap((f) => {
         const score = f.score(ctx);

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CooldownError, getEnrollStatus, submitEnroll } from '../../api/enroll';
 import { ApiError } from '../../api/client';
 import {
+    OVERLAP_PRIORITY_NOTE,
     PHASE_VIEW,
+    groupOverlaps,
     cooldownLeft,
     formatCooldown,
     isOpenPhase,
@@ -67,7 +69,7 @@ function PendingChanges({ rows, nameOf }: { rows: EnrollRow[]; nameOf: NameOf })
         );
     }
     return (
-        <div data-testid="enroll-pending" className="rounded-2xl border border-black/[0.06] px-4 py-3 dark:border-white/[0.08]">
+        <div data-testid="enroll-pending" className="rounded-2xl border border-slate-900/[0.12] px-4 py-3 dark:border-white/[0.08]">
             <div className="text-sm font-semibold">未送出的更動</div>
             <ul className="mt-1.5 space-y-0.5 text-sm">
                 {adds.map((r) => (
@@ -113,11 +115,13 @@ function CourseRows({
     results,
     byId,
     nameOf,
+    overlapsOf,
 }: {
     rows: EnrollRow[];
     results: Record<string, EnrollResult>;
     byId: Record<string, Course>;
     nameOf: NameOf;
+    overlapsOf: Record<string, string[]>;
 }) {
     return (
         <div className="overflow-hidden rounded-2xl border border-black/[0.06] dark:border-white/[0.08]">
@@ -139,6 +143,9 @@ function CourseRows({
                                     <span>{r.strategy ? STRATEGY_LABEL[r.strategy] : '—'}</span>
                                     <Quota r={r} />
                                     {!r.inSchedule && <span>不在課表</span>}
+                                    {overlapsOf[r.courseId] && (
+                                        <span className="text-amber-700 dark:text-amber-400">與 {overlapsOf[r.courseId]!.map(nameOf).join('、')} 重疊</span>
+                                    )}
                                 </div>
                             </div>
                             <div className="flex shrink-0 flex-col items-end gap-0.5">
@@ -262,6 +269,12 @@ export function EnrollView() {
     const known = useCourses(ids);
     const byId = useMemo(() => Object.fromEntries(known.map((c) => [c.id, c])), [known]);
     const nameOf = useCallback((id: string) => byId[id]?.name || results[id]?.name || id, [byId, results]);
+    // Only scheduled courses can clash; overlapping ones are listed together and tagged.
+    const grouped = useMemo(() => {
+        const scheduled = new Set(scheduledIds);
+        return groupOverlaps(rows, known.filter((c) => scheduled.has(c.id)));
+    }, [rows, known, scheduledIds]);
+    const hasOverlap = Object.keys(grouped.overlapsOf).length > 0;
 
     const dropCount = diff.filter((r) => r.change === 'drop').length;
     const changeCount = diff.filter((r) => r.change !== null).length;
@@ -345,7 +358,12 @@ export function EnrollView() {
             )}
 
             {status && rows.length === 0 && <p className={`px-1 text-sm ${MUTED}`}>課表裡還沒有課，請先排課。</p>}
-            {status && rows.length > 0 && <CourseRows rows={rows} results={results} byId={byId} nameOf={nameOf} />}
+            {status && hasOverlap && (
+                <p data-testid="enroll-overlap-note" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                    {OVERLAP_PRIORITY_NOTE}
+                </p>
+            )}
+            {status && rows.length > 0 && <CourseRows rows={grouped.rows} results={results} byId={byId} nameOf={nameOf} overlapsOf={grouped.overlapsOf} />}
         </div>
     );
 }

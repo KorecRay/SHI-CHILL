@@ -284,3 +284,35 @@ describe('allocate: a held kind that no longer matches the rule is swapped', () 
         assert.deepEqual(book.submit('phase1', sub('u', 2, [ge])), ['already_registered'], 'a resubmit changes nothing');
     });
 });
+
+describe('allocate: first-come seats may not overlap', () => {
+    const mon12 = [{ day: 1, period: '1' }, { day: 1, period: '2' }];
+    const mon2 = [{ day: 1, period: '2' }];
+    const tue1 = [{ day: 2, period: '1' }];
+
+    it('a later first-come course overlapping one taken earlier in the submission is a conflict and takes no seat', () => {
+        const book = new Book();
+        const a = course('A', '必修', 5, { slots: mon12 });
+        const b = course('B', '選修', 5, { slots: mon2 });
+        const c = course('C', '選修', 5, { slots: tue1 });
+        assert.deepEqual(book.submit('phase1', sub('u', 1, [a, b, c])), ['enrolled', 'conflict', 'enrolled']);
+        assert.equal(book.taken('B'), 0);
+    });
+
+    it('a seat already held counts even when it comes later in the list', () => {
+        const book = new Book();
+        const a = course('A', '必修', 5, { slots: mon12 });
+        const b = course('B', '選修', 5, { slots: mon2 });
+        book.submit('phase1', sub('u', 1, [a]));
+        assert.deepEqual(book.submit('phase1', sub('u', 2, [b, a])), ['conflict', 'already_enrolled']);
+        assert.deepEqual(book.held('u'), [{ courseId: 'A', kind: 'seat' }]);
+    });
+
+    it('lottery courses and courses without slots are never checked', () => {
+        const book = new Book();
+        const a = course('A', '必修', 5, { slots: mon12 });
+        const ge = course('G', '通識', 5, { slots: mon2 });
+        const bare = course('N', '選修', 5);
+        assert.deepEqual(book.submit('phase1', sub('u', 1, [a, ge, bare])), ['enrolled', 'lottery_registered', 'enrolled']);
+    });
+});

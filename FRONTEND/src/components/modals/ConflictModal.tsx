@@ -27,6 +27,7 @@ export function ConflictModal() {
       footer={
         <>
           <Button onClick={() => resolve('cancel')}>取消</Button>
+          <Button onClick={() => resolve('both')}>兩門都排（重疊）</Button>
           <Button variant="primary" onClick={() => resolve('override')}>
             覆蓋
           </Button>
@@ -35,7 +36,7 @@ export function ConflictModal() {
     >
       <p className="mb-3 text-sm text-slate-700 dark:text-neutral-400">
         <span className="font-medium text-slate-900 dark:text-white">{pending.course.name}</span> 的上課時間與以下課程重疊。
-        選擇「覆蓋」會把衝突課程移到暫存區。
+        選擇「覆蓋」會把衝突課程移到暫存區；「兩門都排」會保留兩門，選課時依優先順序（先搶先贏 &gt; 體育 &gt; 通識）處理。
       </p>
       <div className="space-y-2">
         <Line course={pending.course} tone="bg-blue-500/10 text-blue-900 dark:text-blue-100" />

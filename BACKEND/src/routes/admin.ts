@@ -1,10 +1,11 @@
 import { Hono, type Context } from 'hono';
 import { adminAuthRoutes, requireAdmin } from '../admin/auth';
 import { parseStudentId } from '../auth';
-import { drawLottery, lotterySeats } from '../enrollment/lottery';
-import { ENROLL_PHASES, parseCategory, parsePhase, STRATEGY, type Strategy } from '../enrollment/rules';
+import { drawWithPriority, lotterySeats, type LotteryReason } from '../enrollment/lottery';
+import { type Category, ENROLL_PHASES, parseCategory, parsePhase, type Slot, STRATEGY, type Strategy } from '../enrollment/rules';
 import type { AppEnv } from '../env';
 import { courseTables, parseSemester, type Semester } from '../semesters';
+import { courseSlots } from './enroll';
 
 const D1_MAX_BOUND_PARAMS = 100;
 const DEFAULT_PAGE = 50;
@@ -33,6 +34,7 @@ interface CourseInfo {
     capacity: number;
     /** By the phase 1 rules, whatever the current phase: decides whether a course is listed as fcfs or lottery. */
     kind: Strategy | null;
+    category: Category | null;
 }
 
 async function courseInfo(db: D1Database, semester: Semester, ids: string[]): Promise<Map<string, CourseInfo>> {
@@ -66,6 +68,7 @@ async function courseInfo(db: D1Database, semester: Semester, ids: string[]): Pr
                 department: r.department,
                 capacity,
                 kind: category ? STRATEGY.phase1[category] : null,
+                category,
             };
             return [r.serial_no, info];
         }),
@@ -78,25 +81,37 @@ export interface LotteryDraw {
     courses: number;
     entries: number;
     winners: number;
+    /** Entries skipped because they overlap a first-come seat or a course won earlier in the draw. */
+    conflicts: number;
 }
 
 /** The semester's draw, or null when it has not been drawn (or was undone). */
 export async function lotteryDraw(db: D1Database, semester: Semester): Promise<LotteryDraw | null> {
     const row = await db
         .prepare(
-            `SELECT draw_id, MIN(drawn_at) AS drawn_at, COUNT(DISTINCT course_id) AS courses, COUNT(*) AS entries, SUM(won) AS winners
+            `SELECT draw_id, MIN(drawn_at) AS drawn_at, COUNT(DISTINCT course_id) AS courses, COUNT(*) AS entries, SUM(won) AS winners,
+                    SUM(reason = 'conflict') AS conflicts
              FROM lottery_results WHERE semester = ? GROUP BY draw_id ORDER BY drawn_at DESC LIMIT 1`,
         )
         .bind(semester)
-        .first<{ draw_id: string; drawn_at: number; courses: number; entries: number; winners: number | null }>();
+        .first<{ draw_id: string; drawn_at: number; courses: number; entries: number; winners: number | null; conflicts: number | null }>();
     return row
-        ? { drawId: row.draw_id, drawnAt: row.drawn_at, courses: row.courses, entries: row.entries, winners: Number(row.winners) || 0 }
+        ? {
+              drawId: row.draw_id,
+              drawnAt: row.drawn_at,
+              courses: row.courses,
+              entries: row.entries,
+              winners: Number(row.winners) || 0,
+              conflicts: Number(row.conflicts) || 0,
+          }
         : null;
 }
 
 const LOTTERY_READ_PAGE = 500;
-// 6 bound params per row: 16 rows stay under D1's 100.
-const RESULT_ROWS_PER_INSERT = 16;
+// 7 bound params per row: 14 rows stay under D1's 100.
+const RESULT_ROWS_PER_INSERT = 14;
+// Entrants whose seats one DO call reads; each call is a subrequest, so 2,000 entrants take 4 instead of 2,000.
+const HOLDINGS_PER_CALL = 500;
 // Roster lookups bind semester and course before the user ids.
 const ROSTER_USER_CHUNK = D1_MAX_BOUND_PARAMS - 2;
 // The DO caps admin pages at 200; listing every held course walks them at that size.
@@ -119,19 +134,22 @@ async function students(db: D1Database, userIds: string[]): Promise<Map<string, 
     return new Map(results.flatMap((r) => r.results).map((r) => [r.id, { studentId: r.student_id, name: r.name, majorDept: r.major_dept }]));
 }
 
-async function lotteryWon(db: D1Database, semester: Semester, courseId: string, userIds: string[]): Promise<Map<string, boolean>> {
+async function lotteryReasons(db: D1Database, semester: Semester, courseId: string, userIds: string[]): Promise<Map<string, LotteryReason>> {
     const unique = [...new Set(userIds)];
     if (unique.length === 0) return new Map();
     const parts: string[][] = [];
     for (let i = 0; i < unique.length; i += ROSTER_USER_CHUNK) parts.push(unique.slice(i, i + ROSTER_USER_CHUNK));
-    const results = await db.batch<{ user_id: string; won: number }>(
+    const results = await db.batch<{ user_id: string; won: number; reason: string | null }>(
         parts.map((part) =>
             db
-                .prepare(`SELECT user_id, won FROM lottery_results WHERE semester = ? AND course_id = ? AND user_id IN (${part.map(() => '?').join(', ')})`)
+                .prepare(`SELECT user_id, won, reason FROM lottery_results WHERE semester = ? AND course_id = ? AND user_id IN (${part.map(() => '?').join(', ')})`)
                 .bind(semester, courseId, ...part),
         ),
     );
-    return new Map(results.flatMap((r) => r.results).map((r) => [r.user_id, r.won === 1]));
+    // reason is null only for rows drawn before it existed; won still tells those apart.
+    return new Map(
+        results.flatMap((r) => r.results).map((r) => [r.user_id, r.reason === 'conflict' ? 'conflict' : r.won === 1 ? 'won' : 'lost'] as const),
+    );
 }
 
 async function audit(c: Context<AppEnv>, action: string, detail: Record<string, unknown>): Promise<void> {
@@ -209,8 +227,22 @@ export const adminRoutes = new Hono<AppEnv>()
             entries.push(...p.items);
             if (p.items.length < LOTTERY_READ_PAGE || entries.length >= p.total) break;
         }
-        const info = await courseInfo(c.env.COURSES_DB, semester, entries.map((e) => e.courseId));
-        const outcomes = drawLottery(entries, lotterySeats(info));
+        // Each entrant's first-come seats: a lottery course overlapping one goes to the next on the waiting list.
+        const entrants = [...new Set(entries.map((e) => e.userId))];
+        const seatsOf = new Map<string, string[]>();
+        for (let i = 0; i < entrants.length; i += HOLDINGS_PER_CALL) {
+            const part = await enrollment.getSeatsOf(entrants.slice(i, i + HOLDINGS_PER_CALL));
+            for (const [u, ids] of Object.entries(part)) seatsOf.set(u, ids);
+        }
+        const lotteryIds = entries.map((e) => e.courseId);
+        const [info, slots] = await Promise.all([
+            courseInfo(c.env.COURSES_DB, semester, lotteryIds),
+            courseSlots(c.env.COURSES_DB, semester, [...lotteryIds, ...[...seatsOf.values()].flat()]),
+        ]);
+        const category = new Map<string, '體育' | '通識'>();
+        for (const [id, i] of info) if (i.category === '體育' || i.category === '通識') category.set(id, i.category);
+        const held = new Map<string, Slot[]>([...seatsOf].map(([u, ids]) => [u, ids.flatMap((id) => slots.get(id) ?? [])]));
+        const outcomes = drawWithPriority({ entries, seats: lotterySeats(info), slots, category, held });
 
         const drawId = crypto.randomUUID();
         const drawnAt = Date.now();
@@ -221,9 +253,9 @@ export const adminRoutes = new Hono<AppEnv>()
             inserts.push(
                 db
                     .prepare(
-                        `INSERT INTO lottery_results (semester, course_id, user_id, won, draw_id, drawn_at) VALUES ${rows.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`,
+                        `INSERT INTO lottery_results (semester, course_id, user_id, won, reason, draw_id, drawn_at) VALUES ${rows.map(() => '(?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
                     )
-                    .bind(...rows.flatMap((r) => [semester, r.courseId, r.userId, r.won ? 1 : 0, drawId, drawnAt])),
+                    .bind(...rows.flatMap((r) => [semester, r.courseId, r.userId, r.reason === 'won' ? 1 : 0, r.reason, drawId, drawnAt])),
             );
         }
         try {
@@ -237,7 +269,8 @@ export const adminRoutes = new Hono<AppEnv>()
             drawId,
             courses: new Set(outcomes.map((o) => o.courseId)).size,
             entries: outcomes.length,
-            winners: outcomes.filter((o) => o.won).length,
+            winners: outcomes.filter((o) => o.reason === 'won').length,
+            conflicts: outcomes.filter((o) => o.reason === 'conflict').length,
         };
         await audit(c, 'draw_lottery', { semester, ...result });
         return c.json(result);
@@ -311,9 +344,9 @@ export const adminRoutes = new Hono<AppEnv>()
         const courseId = c.req.param('id');
         const result = await c.env.ENROLLMENT_DO.getByName(semester).adminRoster(courseId, { ...page(c), ...(kind ? { kind } : {}) });
         const userIds = result.items.map((i) => i.userId);
-        const [who, won] = await Promise.all([
+        const [who, drawn] = await Promise.all([
             students(c.env.USERS_DB, userIds),
-            result.kind === 'lottery' ? lotteryWon(c.env.USERS_DB, semester, courseId, userIds) : Promise.resolve(new Map<string, boolean>()),
+            result.kind === 'lottery' ? lotteryReasons(c.env.USERS_DB, semester, courseId, userIds) : Promise.resolve(new Map<string, LotteryReason>()),
         ]);
         return c.json({
             ...result,
@@ -322,8 +355,8 @@ export const adminRoutes = new Hono<AppEnv>()
                 studentId: who.get(i.userId)?.studentId ?? null,
                 name: who.get(i.userId)?.name ?? '',
                 majorDept: who.get(i.userId)?.majorDept ?? '',
-                // Only once drawn: an entry without a result (not drawn yet, or undone) carries no `won`.
-                ...(won.has(i.userId) ? { won: won.get(i.userId) } : {}),
+                // Only once drawn: an entry without a result (not drawn yet, or undone) carries no `won` or `reason`.
+                ...(drawn.has(i.userId) ? { won: drawn.get(i.userId) === 'won', reason: drawn.get(i.userId) } : {}),
             })),
         });
     })

@@ -8,6 +8,7 @@ import {
     type EnrollPhase,
     type EnrollResponse,
     type Holding,
+    type Slot,
     type Strategy,
     type Submission,
 } from '../enrollment/rules';
@@ -108,7 +109,28 @@ interface EnrollResultRow {
     name: string;
     kind: Strategy;
     /** pending: a lottery entry not drawn yet (or the draw was undone). */
-    outcome: 'enrolled' | 'won' | 'lost' | 'pending';
+    outcome: 'enrolled' | 'won' | 'lost' | 'conflict' | 'pending';
+}
+
+/** Each course's periods from course_slots; a course with none is left out (never checked for overlaps). */
+export async function courseSlots(db: D1Database, semester: Semester, ids: string[]): Promise<Map<string, Slot[]>> {
+    const table = courseTables(semester).slots;
+    const unique = [...new Set(ids)];
+    const chunks: string[][] = [];
+    for (let i = 0; i < unique.length; i += D1_MAX_BOUND_PARAMS) chunks.push(unique.slice(i, i + D1_MAX_BOUND_PARAMS));
+    if (chunks.length === 0) return new Map();
+    const results = await db.batch<{ serial_no: string; day: number; period: string }>(
+        chunks.map((chunk) =>
+            db.prepare(`SELECT serial_no, day, period FROM ${table} WHERE serial_no IN (${chunk.map(() => '?').join(', ')})`).bind(...chunk),
+        ),
+    );
+    const slots = new Map<string, Slot[]>();
+    for (const r of results.flatMap((x) => x.results)) {
+        const list = slots.get(r.serial_no) ?? [];
+        list.push({ day: Number(r.day), period: String(r.period) });
+        slots.set(r.serial_no, list);
+    }
+    return slots;
 }
 
 async function courseNames(db: D1Database, semester: Semester, ids: string[]): Promise<Map<string, { code: string; name: string }>> {
@@ -185,20 +207,23 @@ export const enrollRoutes = new Hono<AppEnv>()
         const db = c.env.USERS_DB;
         const [results, draw, names] = await Promise.all([
             db
-                .prepare('SELECT course_id, won FROM lottery_results WHERE semester = ? AND user_id = ?')
+                .prepare('SELECT course_id, won, reason FROM lottery_results WHERE semester = ? AND user_id = ?')
                 .bind(semester, userId)
-                .all<{ course_id: string; won: number }>(),
+                .all<{ course_id: string; won: number; reason: string | null }>(),
             db.prepare('SELECT MIN(drawn_at) AS drawn_at FROM lottery_results WHERE semester = ?').bind(semester).first<{ drawn_at: number | null }>(),
             courseNames(c.env.COURSES_DB, semester, holdings.map((h) => h.courseId)),
         ]);
-        const won = new Map(results.results.map((r) => [r.course_id, r.won === 1]));
+        // reason is null only for rows drawn before it existed; won still tells those apart.
+        const drawn = new Map(
+            results.results.map((r) => [r.course_id, r.reason === 'conflict' ? 'conflict' : r.won === 1 ? 'won' : 'lost'] as const),
+        );
         // The holdings decide what is listed; a lottery entry with no result yet is waiting for the draw.
         const items: EnrollResultRow[] = holdings.map(({ courseId, kind }) => ({
             courseId,
             code: names.get(courseId)?.code ?? '',
             name: names.get(courseId)?.name ?? '',
             kind: kind === 'seat' ? 'fcfs' : 'lottery',
-            outcome: kind === 'seat' ? 'enrolled' : !won.has(courseId) ? 'pending' : won.get(courseId) ? 'won' : 'lost',
+            outcome: kind === 'seat' ? 'enrolled' : (drawn.get(courseId) ?? 'pending'),
         }));
         return c.json({ phase, drawnAt: draw?.drawn_at ?? null, items });
     })
@@ -243,9 +268,11 @@ export const enrollRoutes = new Hono<AppEnv>()
         // Submitting syncs the schedule: an empty one still drops whatever the server holds.
         if (ids.length === 0 && heldIds.length === 0) return c.json({ error: '課表是空的，請先排課並儲存' }, 400);
 
-        const [rows, user] = await Promise.all([
+        const [rows, slots, user] = await Promise.all([
             // Held courses are looked up too, so dropped results carry their names.
             lookupCourses(c.env.COURSES_DB, semester, [...new Set([...ids, ...heldIds])]),
+            // The DO refuses a first-come course that overlaps another first-come seat, so it needs every period.
+            courseSlots(c.env.COURSES_DB, semester, ids),
             c.env.USERS_DB.prepare('SELECT major_dept FROM users WHERE id = ?').bind(userId).first<{ major_dept: string }>(),
         ]);
         if (!user) return c.json({ error: '帳號不存在' }, 401);
@@ -260,7 +287,9 @@ export const enrollRoutes = new Hono<AppEnv>()
                 if (!row) return [];
                 const { name, category, department, limit, preEnrolled } = row;
                 // The DO only ever sees the seats still open to the simulation.
-                return [{ courseId: id, name, category, department, capacity: Math.max(0, limit - preEnrolled) }];
+                return [
+                    { courseId: id, name, category, department, capacity: Math.max(0, limit - preEnrolled), ...(slots.has(id) ? { slots: slots.get(id) } : {}) },
+                ];
             }),
         };
 

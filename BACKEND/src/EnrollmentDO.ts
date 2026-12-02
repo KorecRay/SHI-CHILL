@@ -152,6 +152,13 @@ export class EnrollmentDO extends DurableObject<Env> {
         return getHoldings(this.store, userId);
     }
 
+    /** First-come seats of many users in one call: one RPC per entrant would blow the Worker's subrequest limit. */
+    getSeatsOf(userIds: string[]): Record<string, string[]> {
+        return Object.fromEntries(
+            userIds.map((u) => [u, getHoldings(this.store, u).filter((h) => h.kind === 'seat').map((h) => h.courseId)]),
+        );
+    }
+
     adminOverview() {
         return { ...adminOverview(this.store), load: this.adminLoad() };
     }

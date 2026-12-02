@@ -458,6 +458,7 @@ Response `200`：`{ "version": 3 }`
 - 每次送出都用當下的預先選上人數重算名額。已經搶到的座位不會因為名額變少而被取消。
 - 第一階段的必修會先保留名額給本系同學，目前保留人數一律是 0。
 - 同一份課表裡每門課各自判定，某門額滿不影響其他門。部分成功是正常結果。
+- **先搶的課之間不能衝堂**：依課表順序處理，要搶的課跟已持有、或這次剛搶到的先搶座位有任一節重疊，就回 `conflict`，不佔座位。抽籤課照常登記，不檢查重疊，衝堂在開獎時處理。時段取自課程資料，沒有時段的課不檢查。
 - 同一個人重送同一門課不會多佔座位，只會拿到 `already_enrolled` 或 `already_registered`。所以送出失敗時可以放心重送。
 - 退選在 `phase1`、`phase2` 都可以，`closed` 時什麼都不動。退選和加選在同一次送出裡處理，先退後加，釋出的名額可以被同一輪排在後面的人搶到。已經退掉的課再送一次不會有任何變化。
 
@@ -474,6 +475,7 @@ type CourseOutcome =
   | 'already_enrolled'    // 之前就搶到了 (重送)
   | 'already_registered'  // 之前就登記過抽籤 (重送)
   | 'dropped'             // 已退選：伺服器持有、但課表裡已經沒有，座位或抽籤登記已釋出
+  | 'conflict'            // 衝堂未選上：先搶的課跟已持有或同次搶到的先搶座位重疊，沒有佔座位
   | 'not_open'            // 目前不是選課時間
   | 'not_found';          // 課表裡的課號在課程資料裡找不到
 
@@ -605,14 +607,14 @@ interface EnrollResultRow {
   code: string;            // 課號，課程資料裡找不到時是 ""
   name: string;
   kind: 'fcfs' | 'lottery';
-  outcome: 'enrolled' | 'won' | 'lost' | 'pending';
+  outcome: 'enrolled' | 'won' | 'lost' | 'conflict' | 'pending';
 }
 ```
 
 | 欄位 | 說明 |
 |---|---|
 | `items` | 伺服器上我持有的課：先是先搶搶到的座位 (`kind: "fcfs"`，`outcome` 一律 `enrolled`)，再接抽籤登記 (`kind: "lottery"`)。沒有持有任何課時是 `[]` |
-| `outcome` | 抽籤登記開獎前 (或開獎被還原後) 是 `pending`，開獎後是 `won` 中籤或 `lost` 未中籤 |
+| `outcome` | 抽籤登記開獎前 (或開獎被還原後) 是 `pending`，開獎後是 `won` 中籤、`lost` 未中籤，或 `conflict` 因衝堂未分配 (名額讓給候補)。先搶的課因衝堂沒選上不會持有，所以不在這裡，看送出結果的 `conflict` |
 | `drawnAt` | 這學期的開獎時間 (Unix 毫秒)，還沒開獎是 `null` |
 
 錯誤：`400 不支援的學期`、`401`、`503 請重新送出`。
@@ -670,7 +672,7 @@ interface Page<T> { items: T[]; total: number; offset: number; limit: number }
   "lotteryEntries": 87,
   "lotteryCourses": 12,
   "load": { "queued": 0, "accepted1m": 3, "accepted5m": 20, "cooldownRejected5m": 1, "avgDecideMs5m": 1 },
-  "lottery": { "drawId": "…", "drawnAt": 1794680000000, "courses": 12, "entries": 87, "winners": 80 }
+  "lottery": { "drawId": "…", "drawnAt": 1794680000000, "courses": 12, "entries": 87, "winners": 80, "conflicts": 3 }
 }
 ```
 
@@ -707,16 +709,22 @@ Request：`{ "minutes": 10 }` (0–120 的整數，0 = 不限制)，Query：`sem
 Query：`semester`。這學期的開獎狀態，還沒開獎 (或已還原) 是 `null`：
 
 ```json
-{ "drawId": "…", "drawnAt": 1794680000000, "courses": 12, "entries": 87, "winners": 80 }
+{ "drawId": "…", "drawnAt": 1794680000000, "courses": 12, "entries": 87, "winners": 80, "conflicts": 3 }
 ```
 
 `courses` 是開獎的課數、`entries` 是參加開獎的登記數、`winners` 是中籤人次。
 
 ### POST /api/admin/lottery/draw
 
-Query：`semester`。開獎：每門抽籤課的名額是 `max(0, 限修人數 − 預先選上人數)`，登記人數不超過名額就全部中籤，否則隨機抽出名額數的人。結果寫進 D1，學生從 [`GET /api/enroll/results`](#get-apienrollresults) 看。抽籤登記本身不刪，還原後可以重抽。
+Query：`semester`。開獎：每門抽籤課的名額是 `限修人數`。
 
-Response `200`：`{ "drawId": "…", "courses": 12, "entries": 87, "winners": 80 }`。寫一筆操作紀錄 `draw_lottery`。
+1. 每門課把登記者隨機排成候補名單。
+2. 依優先順序處理課程：先所有體育課，再所有通識課，同類依開課序號。
+3. 每門課沿名單往下走：跟這人已持有的先搶座位、或前面已中籤的課有任一節重疊，標 `conflict` 換下一位；沒重疊就中籤，直到名額用完，剩下的是 `lost`。
+
+所以沒有人會中籤到衝堂的課，讓出的名額直接由候補補上。同類的課互相衝堂時，開課序號前面的那門先處理，學生不能自己排志願。結果寫進 D1，學生從 [`GET /api/enroll/results`](#get-apienrollresults) 看。抽籤登記本身不刪，還原後可以重抽。
+
+Response `200`：`{ "drawId": "…", "courses": 12, "entries": 87, "winners": 80, "conflicts": 3 }` (`conflicts` 是因衝堂被跳過的登記數)。寫一筆操作紀錄 `draw_lottery`。
 
 錯誤：`409 只能在抽籤期間開獎` (階段不是 `lottery`)、`409 已開獎，請先還原`。
 
@@ -749,7 +757,7 @@ Query：`semester`、`kind` (選填，`fcfs` 或 `lottery`；不給時有座位�
 }
 ```
 
-`pool` 是名額類型 (`reserved` 保留名額、`general` 一般名額)，抽籤登記沒有這個欄位。`ts` 是送出時間。抽籤池在開獎後每列多一個 `won` (`true` 中籤、`false` 未中籤)，還沒開獎時沒有這個欄位。
+`pool` 是名額類型 (`reserved` 保留名額、`general` 一般名額)，抽籤登記沒有這個欄位。`ts` 是送出時間。抽籤池在開獎後每列多 `won` (`true` 中籤) 和 `reason` (`won`、`lost`、`conflict` 衝堂讓出)，還沒開獎時沒有這兩個欄位。
 
 ### GET /api/admin/students/:studentId
 
@@ -781,7 +789,7 @@ Query：`offset`、`limit` (不需要 `semester`)。操作紀錄，新的在前�
 |---|---|
 | `set_phase` | `semester`、`from`、`to`，有清掉殘留抽籤登記時多 `purgedLotteryEntries` |
 | `set_cooldown` | `semester`、`fromMinutes`、`toMinutes` |
-| `draw_lottery` | `semester`、`drawId`、`courses`、`entries`、`winners` |
+| `draw_lottery` | `semester`、`drawId`、`courses`、`entries`、`winners`、`conflicts` |
 | `undo_lottery` | `semester`、`drawId` (沒有結果時是 `null`)、`deleted`、`from`、`to` |
 
 用權杖操作時 `admin` 是 `token`。

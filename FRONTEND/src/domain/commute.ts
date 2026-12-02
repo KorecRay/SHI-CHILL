@@ -1,3 +1,4 @@
+import { withoutOverlaps } from './blocks';
 import { campusGroup, manhattanMeters, resolveLocation, type ResolvedLocation } from './campusGis';
 import { PERIODS, dayLabel, gapMinutes, periodIndex } from './periods';
 import type { StressTier } from './stress';
@@ -173,7 +174,8 @@ export function transitionLabel(t: Transition): string {
 export function computeCommute(courses: Course[]): CommuteResult | null {
     const transitions: Transition[] = [];
     let unresolved = 0;
-    for (const stops of buildStops(courses).values()) {
+    // Overlapping courses count once (the first), so a clash does not invent a move between them.
+    for (const stops of buildStops(withoutOverlaps(courses)).values()) {
         for (let i = 1; i < stops.length; i++) {
             const from = stops[i - 1]!;
             const to = stops[i]!;

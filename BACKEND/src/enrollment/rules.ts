@@ -31,7 +31,19 @@ export interface CourseRow {
     capacity: number;
     /** Seats held for the course's own department. Not in the course data yet, so the Worker leaves it out (0). */
     reservedSeats?: number;
+    /** From course_slots; left out means the course is never checked for overlaps. */
+    slots?: Slot[];
 }
+
+/** One class period, as in course_slots: day 1-7, period like '3' or 'A'. */
+export interface Slot {
+    day: number;
+    period: string;
+}
+
+export const slotKey = (s: Slot): string => `${s.day}-${s.period}`;
+
+export const overlaps = (a: readonly Slot[], taken: ReadonlySet<string>): boolean => a.some((s) => taken.has(slotKey(s)));
 
 /** Reserved seats only apply to 必修 in phase 1, and never exceed capacity. */
 export function reservedSeats(phase: EnrollPhase, category: Category, course: Pick<CourseRow, 'capacity' | 'reservedSeats'>): number {
@@ -58,7 +70,9 @@ export type CourseOutcome =
     | 'not_open'
     | 'not_found'
     /** Held before, no longer in the submitted schedule: the seat or lottery entry was released. */
-    | 'dropped';
+    | 'dropped'
+    /** First come only: overlaps a first-come seat held or taken earlier in this submission, so no seat was taken. */
+    | 'conflict';
 
 /** What a user currently holds in the DO: a first-come seat or a lottery entry. full_marks are not holdings. */
 export interface Holding {

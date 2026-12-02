@@ -16,12 +16,13 @@ export function rosterColumns(kind: RosterKind) {
   const cells = (r: RosterRow): string[] =>
     kind === 'fcfs'
       ? [r.studentId, r.name, r.majorDept, r.pool ? POOL_LABEL[r.pool] : '', formatTime(r.ts)]
-      : [r.studentId, r.name, r.majorDept, formatTime(r.ts), wonLabel(r.won)];
+      : [r.studentId, r.name, r.majorDept, formatTime(r.ts), drawLabel(r)];
   return { head, cells };
 }
 
 /** Empty before the draw, so the column stays blank rather than claiming a result. */
-export const wonLabel = (won: boolean | null) => (won === null ? '' : won ? '中籤' : '未中籤');
+export const drawLabel = (r: Pick<RosterRow, 'won' | 'reason'>) =>
+  r.reason === 'conflict' ? '衝堂讓出' : r.won === null ? '' : r.won ? '中籤' : '未中籤';
 
 function Roster({ kind, course, onBack }: { kind: RosterKind; course: AdminCourse; onBack: () => void }) {
   const semester = useAdminStore((s) => s.semester);
@@ -94,8 +95,14 @@ function Roster({ kind, course, onBack }: { kind: RosterKind; course: AdminCours
             empty="這門課還沒有人。"
             rows={page.items.map((r) =>
               columns.cells(r).map((c, i) =>
-                kind === 'lottery' && i === columns.head.length - 1 && r.won !== null ? (
-                  <span className={r.won ? 'font-medium text-emerald-700 dark:text-emerald-400' : MUTED}>{c}</span>
+                kind === 'lottery' && i === columns.head.length - 1 && (r.won !== null || r.reason !== null) ? (
+                  <span
+                    className={
+                      r.reason === 'conflict' ? 'text-amber-700 dark:text-amber-400' : r.won ? 'font-medium text-emerald-700 dark:text-emerald-400' : MUTED
+                    }
+                  >
+                    {c}
+                  </span>
                 ) : (
                   c || '—'
                 ),

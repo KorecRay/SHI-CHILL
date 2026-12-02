@@ -5,7 +5,9 @@ import {
     type EnrollPhase,
     type Holding,
     isOpenPhase,
+    overlaps,
     reservedSeats,
+    slotKey,
     strategyFor,
     type Submission,
 } from './rules';
@@ -81,6 +83,12 @@ export function allocate(
         }
     }
 
+    // Periods already covered by first-come seats the user keeps; seats taken below add theirs.
+    const taken = new Set<string>();
+    for (const c of s.courses) {
+        if (strategyFor(phase, c.category) === 'fcfs' && ledgers.get(c.courseId)?.mySeat) c.slots?.forEach((x) => taken.add(slotKey(x)));
+    }
+
     for (const course of s.courses) {
         const base = { courseId: course.courseId, name: course.name };
         const strategy = strategyFor(phase, course.category);
@@ -124,6 +132,11 @@ export function allocate(
             results.push({ ...base, strategy, outcome: 'already_enrolled' });
             continue;
         }
+        // Lottery courses may overlap anything; the draw settles that. Two first-come seats may not.
+        if (overlaps(course.slots ?? [], taken)) {
+            results.push({ ...base, strategy, outcome: 'conflict' });
+            continue;
+        }
         const pool = pickPool(phase, ledger, s.majorDept === course.department);
         if (!pool) {
             writes.push({ kind: 'full', courseId: course.courseId, userId: s.userId, ts: s.ts });
@@ -131,6 +144,7 @@ export function allocate(
             continue;
         }
         ledger.mySeat = pool;
+        course.slots?.forEach((x) => taken.add(slotKey(x)));
         if (pool === 'reserved') ledger.takenReserved += 1;
         else ledger.takenGeneral += 1;
         writes.push({ kind: 'seat', courseId: course.courseId, userId: s.userId, pool, ts: s.ts, requestId: s.requestId, decidedAt: now });

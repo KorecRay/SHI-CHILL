@@ -32,7 +32,8 @@ interface ScheduleState {
   revision: number;
 
   schedule: (id: string) => void;
-  resolveConflict: (choice: 'override' | 'cancel') => void;
+  /** override = move the clashing courses to holding; both = keep them and schedule this one too (overlap); cancel = do nothing. */
+  resolveConflict: (choice: 'override' | 'both' | 'cancel') => void;
   hold: (id: string) => void;
   unschedule: (id: string) => void;
   remove: (id: string) => void;
@@ -116,6 +117,11 @@ export const useScheduleStore = create<ScheduleState>()((set, get) => {
       if (!pending) return;
       set({ pendingConflict: null });
       if (choice === 'cancel') return;
+      // Overlap is allowed: lottery courses are backups, and enrolment settles clashes by priority.
+      if (choice === 'both') {
+        commit(toScheduled(snapshotOf(get()), pending.course.id));
+        return;
+      }
       let next = snapshotOf(get());
       for (const c of pending.conflicts) next = toHolding(next, c.id);
       commit(toScheduled(next, pending.course.id));
