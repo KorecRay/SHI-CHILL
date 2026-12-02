@@ -58,15 +58,15 @@ export function CreditsCard({ summary, courseCount, holdingCount }: Props) {
           / {CREDIT_MIN}–{CREDIT_MAX} · 已排 {courseCount} 門 · 暫存 {holdingCount}
         </span>
       </div>
-      <div className="relative mb-3 mt-2 h-1.5 rounded-full bg-black/[0.06] dark:bg-white/10">
+      <div className="relative mb-3 mt-2 h-1.5 rounded-full bg-slate-900/[0.10] dark:bg-white/10">
         <div className={`h-full rounded-full transition-all duration-500 ${view.bar}`} style={{ width: `${pct}%` }} />
         <div
-          className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-slate-400 dark:bg-neutral-500"
+          className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-slate-500 dark:bg-neutral-500"
           style={{ left: `${MIN_MARK}%` }}
           title={`${CREDIT_MIN} 學分`}
         />
       </div>
-      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl bg-black/[0.06] dark:bg-white/[0.08]">
+      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-slate-900/[0.10] bg-slate-900/[0.10] dark:border-white/[0.08] dark:bg-white/[0.08]">
         {CREDIT_CATEGORIES.map((c) => {
           const style = CATEGORIES[c];
           const active = filter === c;

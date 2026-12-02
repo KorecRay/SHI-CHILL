@@ -9,7 +9,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { Modal } from './Modal';
 
 const FIELD =
-    'w-full rounded-xl bg-black/[0.04] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500/30 dark:bg-white/[0.08]';
+    'w-full rounded-xl border border-slate-900/[0.10] bg-slate-900/[0.05] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-white/[0.08] dark:bg-white/[0.08]';
 
 export function AuthModal({ onClose }: { onClose: () => void }) {
     const login = useAuthStore((s) => s.login);

@@ -5,7 +5,7 @@ export function SemesterSelector() {
     const semester = useScheduleStore((s) => s.semester);
     const setSemester = useScheduleStore((s) => s.setSemester);
     return (
-        <label className="flex items-center gap-1 rounded-lg bg-black/5 px-2.5 py-1 text-sm font-medium tabular-nums dark:bg-white/10">
+        <label className="flex items-center gap-1 rounded-lg border border-slate-900/[0.08] bg-slate-900/[0.06] px-2.5 py-1 text-sm font-medium tabular-nums dark:border-transparent dark:bg-white/10">
             <span className="sr-only">學期</span>
             <select
                 value={semester}

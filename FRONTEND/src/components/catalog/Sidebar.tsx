@@ -12,7 +12,7 @@ export function Sidebar() {
 
   return (
     <GlassPanel
-      className={`relative flex min-h-0 w-full flex-col rounded-3xl !bg-white/60 !backdrop-blur-2xl transition dark:!bg-neutral-900/60 ${
+      className={`relative flex min-h-0 w-full flex-col rounded-3xl !bg-white/90 !backdrop-blur-2xl transition dark:!bg-neutral-900/60 ${
         removable ? 'ring-2 ring-rose-500/50' : ''
       }`}
       onDragOver={allowDrop}

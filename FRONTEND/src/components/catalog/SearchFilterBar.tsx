@@ -18,7 +18,7 @@ const TYPE_OPTIONS = [
 
 const PERIOD_BUTTON = 'whitespace-nowrap rounded-[10px] py-1 text-xs tabular-nums transition-colors';
 const PERIOD_ON = 'bg-white font-medium text-blue-600 shadow-sm dark:bg-neutral-700 dark:text-blue-400';
-const PERIOD_OFF = 'text-slate-700 hover:bg-black/[0.04] dark:text-neutral-400 dark:hover:bg-white/[0.06]';
+const PERIOD_OFF = 'text-slate-700 hover:bg-slate-900/[0.06] dark:text-neutral-400 dark:hover:bg-white/[0.06]';
 
 export function SearchFilterBar() {
   const filters = useCatalogStore((s) => s.filters);
@@ -39,7 +39,7 @@ export function SearchFilterBar() {
 
   return (
     <div className="space-y-2.5 px-4 pb-3">
-      <label className="flex items-center gap-2 rounded-xl bg-black/[0.04] px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500/30 dark:bg-white/[0.08]">
+      <label className="flex items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.06] px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500/30 dark:border-white/[0.08] dark:bg-white/[0.08]">
         <SearchIcon className="shrink-0 text-slate-600 dark:text-slate-400" />
         <input
           value={text}
@@ -72,7 +72,7 @@ export function SearchFilterBar() {
       </div>
       <div className="space-y-1">
         <div className="px-1 text-[11px] text-slate-600 dark:text-slate-400">時段</div>
-        <div role="group" aria-label="時段" className="grid grid-cols-8 gap-0.5 rounded-xl bg-black/[0.05] p-0.5 dark:bg-white/10">
+        <div role="group" aria-label="時段" className="grid grid-cols-8 gap-0.5 rounded-xl border border-slate-900/[0.06] bg-slate-900/[0.08] p-0.5 dark:border-transparent dark:bg-white/10">
           <button
             type="button"
             aria-pressed={filters.periods.length === 0}

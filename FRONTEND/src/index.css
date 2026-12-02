@@ -15,7 +15,7 @@
     color-scheme: light;
   }
   body {
-    @apply font-sans antialiased;
+    @apply bg-[#E5E5E7] font-sans text-slate-900 antialiased dark:bg-black dark:text-white;
     -webkit-font-smoothing: antialiased;
   }
   * {

@@ -24,9 +24,9 @@ import { Button } from '../ui/Button';
 import { CheckIcon, ChevronDownIcon, SpinnerIcon } from '../ui/icons';
 
 const MUTED = 'text-slate-600 dark:text-neutral-400';
-const CARD = 'rounded-2xl border border-black/[0.06] bg-white/80 dark:border-white/[0.08] dark:bg-neutral-800/60';
-const DIVIDE = 'divide-y divide-black/[0.05] dark:divide-white/[0.06]';
-const TRACK = 'bg-black/[0.06] dark:bg-white/10';
+const CARD = 'rounded-2xl border border-slate-900/[0.12] bg-slate-50/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-neutral-800/60 dark:shadow-none';
+const DIVIDE = 'divide-y divide-slate-900/[0.08] dark:divide-white/[0.06]';
+const TRACK = 'bg-slate-900/[0.10] dark:bg-white/10';
 
 const COLOR: Record<Bucket, { solid: string; light: string; dot: string }> = {
     common: { solid: 'bg-sky-500', light: 'bg-sky-500/35', dot: 'bg-sky-500' },

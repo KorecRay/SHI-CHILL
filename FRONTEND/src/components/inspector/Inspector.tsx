@@ -27,7 +27,7 @@ export function Inspector() {
   );
 
   return (
-    <GlassPanel className="flex min-h-0 w-full flex-col gap-2.5 overflow-y-auto rounded-3xl !bg-white/60 p-4 !backdrop-blur-2xl dark:!bg-neutral-900/60">
+    <GlassPanel className="flex min-h-0 w-full flex-col gap-2.5 overflow-y-auto rounded-3xl !bg-white/90 p-4 !backdrop-blur-2xl dark:!bg-neutral-900/60">
       <h2 className="text-lg font-semibold tracking-tight">課表統計</h2>
       <MajorSelectorCard />
       <CreditsCard summary={summary} courseCount={scheduled.length} holdingCount={holdingCount} />

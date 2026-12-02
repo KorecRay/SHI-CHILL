@@ -111,7 +111,7 @@ export function SearchableSelect({
 
   return (
     <div ref={containerRef} className="relative">
-      <div className="flex items-center gap-1 rounded-xl bg-black/[0.04] px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500/30 dark:bg-white/[0.08]">
+      <div className="flex items-center gap-1 rounded-xl border border-slate-900/[0.08] bg-slate-900/[0.06] px-3 py-2 focus-within:ring-2 focus-within:ring-blue-500/30 dark:border-white/[0.08] dark:bg-white/[0.08]">
         <input
           ref={inputRef}
           type="text"
@@ -180,7 +180,7 @@ export function SearchableSelect({
           ref={listRef}
           id={listboxId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-xl border border-black/[0.08] bg-white p-1 text-sm shadow-lg dark:border-white/[0.1] dark:bg-neutral-800"
+          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-xl border border-slate-900/[0.14] bg-white p-1 text-sm shadow-lg dark:border-white/[0.1] dark:bg-neutral-800"
         >
           {items.length === 0 ? (
             <li className="px-3 py-2 text-center text-xs text-slate-500 dark:text-neutral-400">找不到符合的系所</li>

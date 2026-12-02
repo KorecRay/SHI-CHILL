@@ -23,7 +23,7 @@ export function SegmentedControl({ options, value, onChange, activeClassFor, cla
         <div
             role="tablist"
             aria-label={ariaLabel}
-            className={`relative grid rounded-xl bg-black/[0.05] p-0.5 dark:bg-white/10 ${className}`}
+            className={`relative grid rounded-xl border border-slate-900/[0.06] bg-slate-900/[0.08] p-0.5 dark:border-transparent dark:bg-white/10 ${className}`}
             style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
         >
             {index >= 0 && (

@@ -3,7 +3,7 @@ import { useCatalogStore } from '../../stores/catalogStore';
 import { ChevronDownIcon } from '../ui/icons';
 import { MUTED } from './InspectorCard';
 
-const CARD = 'rounded-2xl border border-black/[0.06] bg-white/80 p-3 dark:border-white/[0.08] dark:bg-neutral-800/60';
+const CARD = 'rounded-2xl border border-slate-900/[0.12] bg-slate-50/90 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-neutral-800/60 dark:shadow-none';
 
 export function MajorSelectorCard() {
     const majorDept = useScheduleStore((s) => s.majorDept);

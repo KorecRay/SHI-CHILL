@@ -30,7 +30,7 @@ export function Modal({ title, onClose, children, footer, widthClass = 'max-w-md
                 role="dialog"
                 aria-modal="true"
                 aria-label={title}
-                className={`flex max-h-[88vh] w-full animate-popIn flex-col rounded-3xl border border-black/[0.06] bg-white/90 shadow-2xl backdrop-blur-2xl dark:border-white/[0.08] dark:bg-[#1C1C1E]/95 ${widthClass}`}
+                className={`flex max-h-[88vh] w-full animate-popIn flex-col rounded-3xl border border-slate-900/[0.12] bg-white/95 shadow-2xl backdrop-blur-2xl dark:border-white/[0.08] dark:bg-[#1C1C1E]/95 ${widthClass}`}
             >
                 <div className="flex items-center justify-between px-5 pt-4">
                     <h2 className="text-lg font-semibold tracking-tight">{title}</h2>

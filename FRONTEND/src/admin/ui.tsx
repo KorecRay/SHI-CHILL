@@ -4,9 +4,9 @@ import { Button } from '../components/ui/Button';
 import { SpinnerIcon } from '../components/ui/icons';
 
 export const MUTED = 'text-slate-600 dark:text-neutral-400';
-export const CARD = 'rounded-2xl border border-black/[0.06] bg-white/80 dark:border-white/[0.08] dark:bg-neutral-800/60';
+export const CARD = 'rounded-2xl border border-slate-900/[0.12] bg-slate-50/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-white/[0.08] dark:bg-neutral-800/60 dark:shadow-none';
 export const FIELD =
-  'rounded-xl bg-black/[0.04] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500/30 dark:bg-white/[0.08]';
+  'rounded-xl border border-slate-900/[0.10] bg-slate-900/[0.05] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-white/[0.08] dark:bg-white/[0.08]';
 
 export function PageTitle({ title, aside }: { title: string; aside?: ReactNode }) {
   return (

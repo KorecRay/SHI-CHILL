@@ -23,7 +23,7 @@ export function CourseCard({ course }: { course: Course }) {
       onDragEnd={endDrag}
       onClick={() => openModal({ kind: 'detail', courseId: course.id })}
       data-testid="course-card"
-      className={`relative cursor-grab rounded-2xl border border-black/[0.04] bg-white/80 p-3.5 shadow-sm transition-all duration-200 hover:shadow-md active:cursor-grabbing dark:border-white/[0.06] dark:bg-neutral-800/80 ${
+      className={`relative cursor-grab rounded-2xl border border-slate-900/[0.12] bg-white p-3.5 shadow-sm transition-all duration-200 hover:border-slate-900/20 hover:shadow-md active:cursor-grabbing dark:border-white/[0.06] dark:bg-neutral-800/80 dark:hover:border-white/[0.12] ${
         scheduled ? 'opacity-40 grayscale-[30%]' : ''
       }`}
     >
