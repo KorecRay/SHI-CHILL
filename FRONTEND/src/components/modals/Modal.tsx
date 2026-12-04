@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { IconButton } from '../ui/Button';
 import { XIcon } from '../ui/icons';
 
@@ -19,7 +20,8 @@ export function Modal({ title, onClose, children, footer, widthClass = 'max-w-md
         return () => window.removeEventListener('keydown', onKey);
     }, [onClose]);
 
-    return (
+    // Portaled to <body>: a parent with transform or backdrop-filter would otherwise pin `fixed` to itself, not the screen.
+    return createPortal(
         <div
             className="fixed inset-0 z-50 flex animate-fadeIn items-center justify-center bg-black/35 p-4 backdrop-blur-sm"
             onMouseDown={(e) => {
@@ -41,6 +43,7 @@ export function Modal({ title, onClose, children, footer, widthClass = 'max-w-md
                 <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
                 {footer && <div className="flex flex-wrap justify-end gap-2 px-5 pb-5">{footer}</div>}
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 }
