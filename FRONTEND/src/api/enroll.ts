@@ -120,35 +120,6 @@ export async function getLiveSeats(semester: string, ids: string[]): Promise<Liv
   return parseLiveSeats(await request('GET', '/api/enroll/seats', { query: { semester, ids: ids.join(',') } }));
 }
 
-export const LIVE_SEATS_INTERVAL_MS = 15_000;
-
-export type PollResult<T> = { ok: true; data: T } | { ok: false; error: unknown };
-
-/**
- * Loads now, then again intervalMs after each load settles, so requests never overlap.
- * The returned stop() also drops a load still in flight.
- */
-export function poll<T>(load: () => Promise<T>, onResult: (r: PollResult<T>) => void, intervalMs = LIVE_SEATS_INTERVAL_MS): () => void {
-  let stopped = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const tick = async () => {
-    let r: PollResult<T>;
-    try {
-      r = { ok: true, data: await load() };
-    } catch (error) {
-      r = { ok: false, error };
-    }
-    if (stopped) return;
-    onResult(r);
-    timer = setTimeout(() => void tick(), intervalMs);
-  };
-  void tick();
-  return () => {
-    stopped = true;
-    if (timer) clearTimeout(timer);
-  };
-}
-
 export function parseEnrollResults(v: unknown): EnrollResults {
   const r = isRecord(v) ? v : {};
   return {

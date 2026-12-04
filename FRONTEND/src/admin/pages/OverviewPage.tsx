@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
+import { useCooldownRefresh } from '../../hooks/useCooldownRefresh';
 import { ResetIcon } from '../../components/ui/icons';
 import { adminApi, type Overview } from '../api';
 import { formatTime } from '../csv';
@@ -8,7 +9,7 @@ import { PHASE_NAME } from '../phases';
 import { useAdminStore } from '../store';
 import { CARD, ErrorNote, Loading, MUTED, PageTitle, Stat } from '../ui';
 
-const REFRESH_MS = 10_000;
+const REFRESH_COOLDOWN_MS = 10_000;
 
 export function OverviewPage() {
   const semester = useAdminStore((s) => s.semester);
@@ -35,15 +36,14 @@ export function OverviewPage() {
     }
   }, [semester, handleError]);
 
-  // Refresh every 10 s while this page is open; a late answer after leaving is dropped by the seq check.
+  // Loads once on entry; after that only the refresh button reads again. A late answer after leaving is dropped by seq.
   useEffect(() => {
     void load();
-    const t = setInterval(() => void load(), REFRESH_MS);
     return () => {
-      clearInterval(t);
       seq.current++;
     };
   }, [load]);
+  const { secondsLeft, arm } = useCooldownRefresh(REFRESH_COOLDOWN_MS);
 
   const draw = data?.lottery ?? null;
 
@@ -53,10 +53,17 @@ export function OverviewPage() {
         title="總覽"
         aside={
           <div className="flex items-center gap-2">
-            {updatedAt && <span className={`text-[11px] tabular-nums ${MUTED}`}>每 10 秒更新 · {formatTime(updatedAt).slice(11)}</span>}
-            <Button variant="ghost" disabled={loading} onClick={() => void load()}>
+            {updatedAt && <span className={`text-[11px] tabular-nums ${MUTED}`}>更新於 {formatTime(updatedAt).slice(11)}</span>}
+            <Button
+              variant="ghost"
+              disabled={loading || secondsLeft > 0}
+              onClick={() => {
+                arm();
+                void load();
+              }}
+            >
               <ResetIcon className={loading ? 'animate-spin' : ''} />
-              重新整理
+              {secondsLeft > 0 ? `${secondsLeft} 秒後可重新整理` : '重新整理'}
             </Button>
           </div>
         }
@@ -74,7 +81,7 @@ export function OverviewPage() {
               <div data-testid="overview-lottery" className="mt-2 text-sm">
                 {draw ? (
                   <span className="text-emerald-700 dark:text-emerald-400">
-                    已開獎 {formatTime(draw.drawnAt) || ''} · 中籤 {formatCount(draw.winners)} / {formatCount(draw.entries)} 人
+                    已開獎 {formatTime(draw.drawnAt) || ''}
                   </span>
                 ) : (
                   <span className={MUTED}>抽籤未開獎</span>

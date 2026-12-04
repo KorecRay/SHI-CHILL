@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isLotterySeats, parseLiveSeats, poll } from '../../src/api/enroll';
+import { describe, expect, it } from 'vitest';
+import { isLotterySeats, parseLiveSeats } from '../../src/api/enroll';
+import { cooldownSecondsLeft } from '../../src/hooks/useCooldownRefresh';
 
 describe('parseLiveSeats', () => {
     it('parses rows and drops ones without a courseId', () => {
@@ -31,47 +32,11 @@ describe('parseLiveSeats', () => {
     });
 });
 
-describe('poll', () => {
-    beforeEach(() => vi.useFakeTimers());
-    afterEach(() => vi.useRealTimers());
-
-    it('loads now and every interval, and stops after stop()', async () => {
-        const load = vi.fn().mockResolvedValue(1);
-        const onResult = vi.fn();
-        const stop = poll(load, onResult, 15_000);
-        await vi.advanceTimersByTimeAsync(0);
-        expect(load).toHaveBeenCalledTimes(1);
-        expect(onResult).toHaveBeenLastCalledWith({ ok: true, data: 1 });
-
-        await vi.advanceTimersByTimeAsync(15_000);
-        expect(load).toHaveBeenCalledTimes(2);
-
-        stop();
-        await vi.advanceTimersByTimeAsync(60_000);
-        expect(load).toHaveBeenCalledTimes(2);
-        expect(onResult).toHaveBeenCalledTimes(2);
-    });
-
-    it('drops an answer that arrives after stop()', async () => {
-        let resolve: (v: number) => void = () => {};
-        const load = vi.fn(() => new Promise<number>((r) => (resolve = r)));
-        const onResult = vi.fn();
-        const stop = poll(load, onResult, 15_000);
-        stop();
-        resolve(1);
-        await vi.advanceTimersByTimeAsync(30_000);
-        expect(onResult).not.toHaveBeenCalled();
-        expect(load).toHaveBeenCalledTimes(1);
-    });
-
-    it('reports a failed load and keeps polling', async () => {
-        const load = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(2);
-        const onResult = vi.fn();
-        const stop = poll(load, onResult, 15_000);
-        await vi.advanceTimersByTimeAsync(0);
-        expect(onResult).toHaveBeenLastCalledWith({ ok: false, error: expect.any(Error) });
-        await vi.advanceTimersByTimeAsync(15_000);
-        expect(onResult).toHaveBeenLastCalledWith({ ok: true, data: 2 });
-        stop();
+describe('cooldownSecondsLeft', () => {
+    it('rounds up and never goes negative', () => {
+        expect(cooldownSecondsLeft(10_000, 0)).toBe(10);
+        expect(cooldownSecondsLeft(10_000, 9_001)).toBe(1);
+        expect(cooldownSecondsLeft(10_000, 10_000)).toBe(0);
+        expect(cooldownSecondsLeft(0, 5_000)).toBe(0);
     });
 });

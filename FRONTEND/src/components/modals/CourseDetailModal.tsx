@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { getLiveSeats, isLotterySeats, poll } from '../../api/enroll';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getLiveSeats, isLotterySeats } from '../../api/enroll';
+import { useCooldownRefresh } from '../../hooks/useCooldownRefresh';
 import { classify } from '../../domain/credits';
 import type { Course } from '../../domain/types';
 import { useCatalogStore } from '../../stores/catalogStore';
@@ -44,28 +45,37 @@ function details(course: Course) {
   };
 }
 
-/** Live seats for one course, refreshed while the modal is open; a late answer for a previous course is dropped by stop(). */
+/**
+ * Live seats for one course: read once when the modal opens, then only when the user presses refresh (with a
+ * cooldown). A late answer for a previous course is dropped by the seq check.
+ */
 function useLiveSeats(semester: string, courseId: string) {
   const [state, setState] = useState<{ seats: SeatView; loading: boolean }>({ seats: null, loading: true });
+  const seq = useRef(0);
+  const load = useCallback(async () => {
+    const mine = ++seq.current;
+    setState((s) => ({ ...s, loading: true }));
+    let seats: SeatView = 'unavailable';
+    try {
+      const live = (await getLiveSeats(semester, [courseId])).find((x) => x.courseId === courseId);
+      if (live) {
+        seats = isLotterySeats(live)
+          ? { kind: 'lottery', entries: live.lotteryEntries, capacity: live.capacity }
+          : { kind: 'fcfs', taken: live.taken, capacity: live.capacity };
+      }
+    } catch {
+      seats = 'unavailable';
+    }
+    if (mine === seq.current) setState({ seats, loading: false });
+  }, [semester, courseId]);
   useEffect(() => {
     setState({ seats: null, loading: true });
-    return poll(
-      () => {
-        setState((s) => ({ ...s, loading: true }));
-        return getLiveSeats(semester, [courseId]);
-      },
-      (r) => {
-        const live = r.ok ? r.data.find((x) => x.courseId === courseId) : undefined;
-        const seats: SeatView = !live
-          ? 'unavailable'
-          : isLotterySeats(live)
-            ? { kind: 'lottery', entries: live.lotteryEntries, capacity: live.capacity }
-            : { kind: 'fcfs', taken: live.taken, capacity: live.capacity };
-        setState({ seats, loading: false });
-      },
-    );
-  }, [semester, courseId]);
-  return state;
+    void load();
+    return () => {
+      seq.current++;
+    };
+  }, [load]);
+  return { ...state, refresh: load };
 }
 
 export function CourseDetailModal({ courseId, onClose }: { courseId: string; onClose: () => void }) {
@@ -75,6 +85,7 @@ export function CourseDetailModal({ courseId, onClose }: { courseId: string; onC
   const held = useScheduleStore((s) => s.holdingIds.includes(courseId));
   const semester = useScheduleStore((s) => s.semester);
   const live = useLiveSeats(semester, courseId);
+  const refresh = useCooldownRefresh();
   const { schedule, hold, unschedule, remove } = useScheduleStore.getState();
 
   if (!course) {
@@ -132,7 +143,20 @@ export function CourseDetailModal({ courseId, onClose }: { courseId: string; onC
 
       <Section
         title="修課人數"
-        aside={live.loading && <SpinnerIcon aria-label="更新中" className="animate-spin text-[13px] text-slate-500 dark:text-neutral-400" />}
+        aside={
+          <button
+            type="button"
+            disabled={live.loading || refresh.secondsLeft > 0}
+            onClick={() => {
+              refresh.arm();
+              void live.refresh();
+            }}
+            className="flex items-center gap-1 text-[11px] text-slate-500 hover:text-blue-600 disabled:cursor-default disabled:hover:text-slate-500 dark:text-neutral-400"
+          >
+            {live.loading ? <SpinnerIcon aria-label="更新中" className="animate-spin text-[13px]" /> : null}
+            {refresh.secondsLeft > 0 ? `${refresh.secondsLeft} 秒後可重新整理` : '重新整理'}
+          </button>
+        }
       >
         <Enrollment seats={live.seats} limit={d.limit} authCodes={d.authCodes} />
       </Section>
