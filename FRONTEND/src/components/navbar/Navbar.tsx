@@ -13,9 +13,9 @@ export function Navbar() {
     const drawer = useUiStore((s) => s.drawer);
     const setDrawer = useUiStore((s) => s.setDrawer);
     return (
-        <header className="relative z-30 px-3 pt-3">
-            <GlassPanel className="flex h-14 items-center justify-between gap-2 rounded-full px-3">
-                <div className="flex min-w-0 items-center gap-2">
+        <header className="relative z-30 px-2 pt-2 sm:px-3 sm:pt-3">
+            <GlassPanel className="flex h-12 items-center justify-between gap-1 rounded-full px-2 sm:h-14 sm:gap-2 sm:px-3">
+                <div className="flex min-w-0 items-center gap-1 sm:gap-2">
                     <IconButton
                         className="lg:hidden"
                         aria-label="開啟課程庫"

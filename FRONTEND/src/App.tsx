@@ -10,7 +10,7 @@ import { useShortcuts } from './hooks/useShortcuts';
 export function App() {
     useShortcuts();
     return (
-        <div className="flex h-full flex-col bg-[#E5E5E7] text-slate-900 dark:bg-black dark:text-white">
+        <div className="flex h-dvh flex-col overflow-x-hidden bg-[#E5E5E7] text-slate-900 dark:bg-black dark:text-white">
             <Navbar />
             <main className="flex min-h-0 flex-1 gap-3 p-3">
                 <Rail side="left">

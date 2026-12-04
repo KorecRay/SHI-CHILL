@@ -18,7 +18,7 @@ export function TimetableToolbar() {
 
     const viewSwitch = (
         <SegmentedControl
-            className="w-52 shrink-0"
+            className="w-44 shrink-0 sm:w-52"
             ariaLabel="排課、選課、學分或結果"
             options={[
                 { key: 'plan', label: '排課' },
@@ -36,7 +36,7 @@ export function TimetableToolbar() {
     }
 
     return (
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-3">
             {viewSwitch}
             <IconButton
                 onClick={() => setShowTime(!showTime)}
@@ -55,7 +55,7 @@ export function TimetableToolbar() {
                 <PaletteIcon />
             </IconButton>
             <SegmentedControl
-                className="w-28"
+                className="w-24 shrink-0 sm:w-28"
                 ariaLabel="檢視或編輯模式"
                 options={[
                     { key: 'view', label: '檢視' },

@@ -23,7 +23,7 @@ export function UserProfileButton() {
 
     if (!user) {
         return (
-            <Button variant="primary" className="!py-1.5" onClick={() => openModal({ kind: 'auth' })}>
+            <Button variant="primary" className="!px-2.5 !py-1.5 sm:!px-4" onClick={() => openModal({ kind: 'auth' })}>
                 <UserIcon />
                 <span className="hidden sm:inline">登入</span>
             </Button>
@@ -41,7 +41,7 @@ export function UserProfileButton() {
             <button
                 type="button"
                 onClick={() => setOpen((v) => !v)}
-                className="flex h-8 items-center gap-2 rounded-full bg-black/5 pl-1 pr-3 text-sm dark:bg-white/10"
+                className="flex h-8 items-center gap-2 rounded-full bg-black/5 pl-1 pr-1 text-sm dark:bg-white/10 sm:pr-3"
             >
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white">
                     {(user?.name ?? '?').slice(0, 1)}

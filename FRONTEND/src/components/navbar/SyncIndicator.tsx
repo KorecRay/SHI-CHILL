@@ -34,7 +34,7 @@ export function SyncIndicator() {
             aria-live="polite"
             title={status === 'pending' ? '有未儲存的修改，按下儲存到雲端' : v.label}
             data-testid="save-button"
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${v.tone}`}
+            className={`flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition sm:gap-1.5 sm:px-3 ${v.tone}`}
         >
             <span className="flex text-base">{v.icon}</span>
             <span className={status === 'pending' ? '' : 'hidden sm:inline'}>{v.label}</span>

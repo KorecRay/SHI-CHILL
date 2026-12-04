@@ -11,7 +11,7 @@ export function CategoryPills() {
     const filter = useUiStore((s) => s.categoryFilter);
     const setFilter = useUiStore((s) => s.setCategoryFilter);
     return (
-        <div className="min-w-0 flex-1 overflow-x-auto sm:max-w-md">
+        <div className="order-last min-w-0 basis-full overflow-x-auto sm:order-none sm:basis-auto sm:flex-1 sm:max-w-md">
             <SegmentedControl
                 className="min-w-[22rem]"
                 ariaLabel="課程分類篩選"
