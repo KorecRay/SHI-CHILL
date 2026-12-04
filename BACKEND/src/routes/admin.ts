@@ -114,8 +114,6 @@ const RESULT_ROWS_PER_INSERT = 14;
 const HOLDINGS_PER_CALL = 500;
 // Roster lookups bind semester and course before the user ids.
 const ROSTER_USER_CHUNK = D1_MAX_BOUND_PARAMS - 2;
-// The DO caps admin pages at 200; listing every held course walks them at that size.
-const DO_PAGE = 200;
 
 interface StudentInfo {
     studentId: string | null;
@@ -222,10 +220,11 @@ export const adminRoutes = new Hono<AppEnv>()
 
         // Submissions do nothing during the lottery phase, so the entries cannot change while they are read.
         const entries: { courseId: string; userId: string }[] = [];
-        for (let offset = 0; ; offset += LOTTERY_READ_PAGE) {
-            const p = await enrollment.listLotteryEntries({ offset, limit: LOTTERY_READ_PAGE });
+        for (let after: { courseId: string; userId: string } | null = null; ; ) {
+            const p = await enrollment.listLotteryEntries({ after, limit: LOTTERY_READ_PAGE });
             entries.push(...p.items);
-            if (p.items.length < LOTTERY_READ_PAGE || entries.length >= p.total) break;
+            if (!p.next) break;
+            after = p.next;
         }
         // Each entrant's first-come seats: a lottery course overlapping one goes to the next on the waiting list.
         const entrants = [...new Set(entries.map((e) => e.userId))];
@@ -305,34 +304,25 @@ export const adminRoutes = new Hono<AppEnv>()
         if (!semester) return c.json(BAD_SEMESTER, 400);
         const kind = c.req.query('kind');
         if (kind !== 'fcfs' && kind !== 'lottery') return c.json({ error: 'kind 必須是 fcfs 或 lottery' }, 400);
-        // The table a course sits in is not its kind (rules change; 共同 used to be a lottery), so every held course of
-        // that table is read, classified by its category under the phase 1 rules, then paged here.
-        const enrollment = c.env.ENROLLMENT_DO.getByName(semester);
-        const held: { courseId: string; count: number }[] = [];
-        for (let offset = 0; ; offset += DO_PAGE) {
-            const p = await enrollment.adminCourses({ kind, offset, limit: DO_PAGE });
-            held.push(...p.items);
-            if (p.items.length < DO_PAGE || held.length >= p.total) break;
-        }
-        const info = await courseInfo(c.env.COURSES_DB, semester, held.map((i) => i.courseId));
-        const matching = held.flatMap((i) => {
-            const ci = info.get(i.courseId);
-            return ci?.kind === kind ? [{ ...i, ci }] : [];
-        });
-        const { offset, limit } = page(c);
+        // The DO classifies by category under the phase 1 rules and returns one page, so only that page is looked up here.
+        const p = await c.env.ENROLLMENT_DO.getByName(semester).adminCourses({ kind, ...page(c) });
+        const info = await courseInfo(c.env.COURSES_DB, semester, p.items.map((i) => i.courseId));
         return c.json({
-            items: matching.slice(offset, offset + limit).map(({ courseId, count, ci }) => ({
-                courseId,
-                code: ci.code,
-                serial: courseId,
-                name: ci.name,
-                dept: ci.department,
-                count,
-                capacity: ci.capacity,
-            })),
-            total: matching.length,
-            offset,
-            limit,
+            items: p.items.map(({ courseId, count }) => {
+                const ci = info.get(courseId);
+                return {
+                    courseId,
+                    code: ci?.code ?? '',
+                    serial: courseId,
+                    name: ci?.name ?? '',
+                    dept: ci?.department ?? '',
+                    count,
+                    capacity: ci?.capacity ?? 0,
+                };
+            }),
+            offset: p.offset,
+            limit: p.limit,
+            hasMore: p.hasMore,
         });
     })
     .get('/courses/:id/roster', async (c) => {
@@ -342,7 +332,11 @@ export const adminRoutes = new Hono<AppEnv>()
         if (kind !== undefined && kind !== 'fcfs' && kind !== 'lottery') return c.json({ error: 'kind 必須是 fcfs 或 lottery' }, 400);
         // Without kind the DO picks fcfs when the course has seats, otherwise its lottery pool; the response says which.
         const courseId = c.req.param('id');
-        const result = await c.env.ENROLLMENT_DO.getByName(semester).adminRoster(courseId, { ...page(c), ...(kind ? { kind } : {}) });
+        const result = await c.env.ENROLLMENT_DO.getByName(semester).adminRoster(courseId, {
+            limit: page(c).limit,
+            after: c.req.query('after') ?? null,
+            ...(kind ? { kind } : {}),
+        });
         const userIds = result.items.map((i) => i.userId);
         const [who, drawn] = await Promise.all([
             students(c.env.USERS_DB, userIds),

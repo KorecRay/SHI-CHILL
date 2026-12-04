@@ -279,6 +279,36 @@ export const parseAudit = (r: Obj): AuditEntry | null => ({
 
 /** Kept at 10 per request while local D1 is under load. */
 export const PAGE_SIZE = 10;
+/** Course lists and rosters load this many at a time; "load more" asks for the next batch. */
+export const LIST_SIZE = 50;
+
+export interface CoursePage {
+  items: AdminCourse[];
+  hasMore: boolean;
+}
+
+export interface RosterPage {
+  items: RosterRow[];
+  total: number;
+  /** Cursor for the next batch; null when this was the last. */
+  next: string | null;
+}
+
+const parseItems = <T,>(r: Obj, at: string, item: (r: Obj, at: string) => T): T[] =>
+  reqArray(r, 'items', at).map((x, i) => item(obj(x, `${at}.items[${i}]`), `${at}.items[${i}]`));
+
+export function parseCoursePage(v: unknown): CoursePage {
+  const r = obj(v, 'courses');
+  if (typeof r.hasMore !== 'boolean') throw new AdminParseError('courses.hasMore');
+  return { items: parseItems(r, 'courses', parseCourse), hasMore: r.hasMore };
+}
+
+export function parseRosterPage(v: unknown): RosterPage {
+  const r = obj(v, 'roster');
+  const next = r.next;
+  if (next !== null && typeof next !== 'string') throw new AdminParseError('roster.next');
+  return { items: parseItems(r, 'roster', parseRosterRow), total: reqNum(r, 'total', 'roster'), next };
+}
 
 export const adminApi = {
   async me(): Promise<Admin | null> {
@@ -302,12 +332,13 @@ export const adminApi = {
     const r = await request('PUT', '/api/admin/cooldown', { query: { semester }, body: { minutes } });
     return isRecord(r) ? num(r.cooldownMinutes) : minutes;
   },
-  async courses(semester: string, kind: RosterKind, offset: number, limit = PAGE_SIZE): Promise<Page<AdminCourse>> {
-    return parseStrictPage(await request('GET', '/api/admin/courses', { query: { semester, kind, offset, limit } }), 'courses', parseCourse);
+  async courses(semester: string, kind: RosterKind, offset: number, limit = LIST_SIZE): Promise<CoursePage> {
+    return parseCoursePage(await request('GET', '/api/admin/courses', { query: { semester, kind, offset, limit } }));
   },
-  async roster(semester: string, courseId: string, kind: RosterKind, offset: number, limit = PAGE_SIZE): Promise<Page<RosterRow>> {
+  /** `after` is the previous page's `next`; null starts from the top. */
+  async roster(semester: string, courseId: string, kind: RosterKind, after: string | null, limit = LIST_SIZE): Promise<RosterPage> {
     const path = `/api/admin/courses/${encodeURIComponent(courseId)}/roster`;
-    return parseStrictPage(await request('GET', path, { query: { semester, kind, offset, limit } }), 'roster', parseRosterRow);
+    return parseRosterPage(await request('GET', path, { query: { semester, kind, limit, after: after ?? undefined } }));
   },
   async student(semester: string, studentId: string): Promise<StudentLookup> {
     return parseStudent(await request('GET', `/api/admin/students/${encodeURIComponent(studentId.trim())}`, { query: { semester } }));

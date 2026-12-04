@@ -14,17 +14,24 @@ import {
     type SubmitResult,
 } from './enrollment/rules';
 import {
+    addLottery,
+    addSeat,
     admit,
     adminCourses,
     adminOverview,
     adminRoster,
     adminStudent,
     cooldownUntil,
+    courseCounts,
+    dropLottery,
+    dropSeat,
     ENROLLMENT_SCHEMA,
+    ensureCounts,
     getCooldown,
     getHoldings,
     listLotteryEntries,
     LoadMeter,
+    type LotteryCursor,
     type PageOpts,
     purgeStaleLottery,
     recordSubmission,
@@ -76,6 +83,7 @@ export class EnrollmentDO extends DurableObject<Env> {
             script: (sql: string) => void this.sql.exec(sql),
         };
         this.store.script(ENROLLMENT_SCHEMA);
+        ensureCounts(this.store);
     }
 
     getPhase(): EnrollPhase {
@@ -168,7 +176,7 @@ export class EnrollmentDO extends DurableObject<Env> {
         return this.load.read(Date.now(), this.buffer.length);
     }
 
-    listLotteryEntries(opts: PageOpts = {}) {
+    listLotteryEntries(opts: { after?: LotteryCursor | null; limit?: number } = {}) {
         return listLotteryEntries(this.store, opts);
     }
 
@@ -176,7 +184,7 @@ export class EnrollmentDO extends DurableObject<Env> {
         return adminCourses(this.store, opts);
     }
 
-    adminRoster(courseId: string, opts: PageOpts & { kind?: RosterKind } = {}) {
+    adminRoster(courseId: string, opts: { kind?: RosterKind; after?: string | null; limit?: number } = {}) {
         return adminRoster(this.store, courseId, opts);
     }
 
@@ -185,14 +193,8 @@ export class EnrollmentDO extends DurableObject<Env> {
     }
 
     private seatCounts(courseId: string): CourseSeats {
-        const row = this.sql
-            .exec<{ seats: number; lottery_entries: number }>(
-                `SELECT (SELECT COUNT(*) FROM seats WHERE course_id = ?1) AS seats,
-                        (SELECT COUNT(*) FROM lottery_entries WHERE course_id = ?1) AS lottery_entries`,
-                courseId,
-            )
-            .one();
-        return { courseId, seats: row.seats, lotteryEntries: row.lottery_entries };
+        const c = courseCounts(this.store, courseId);
+        return { courseId, seats: c.seatsReserved + c.seatsGeneral, lotteryEntries: c.lottery };
     }
 
     private drain(): void {
@@ -245,8 +247,8 @@ export class EnrollmentDO extends DurableObject<Env> {
         return this.sql
             .exec<LedgerRow>(
                 `SELECT c.category, c.capacity, c.reserved,
-           (SELECT COUNT(*) FROM seats WHERE course_id = c.course_id AND pool = 'reserved') AS taken_reserved,
-           (SELECT COUNT(*) FROM seats WHERE course_id = c.course_id AND pool = 'general')  AS taken_general,
+           COALESCE((SELECT seats_reserved FROM course_counts WHERE course_id = c.course_id), 0) AS taken_reserved,
+           COALESCE((SELECT seats_general FROM course_counts WHERE course_id = c.course_id), 0)  AS taken_general,
            (SELECT pool FROM seats WHERE course_id = c.course_id AND user_id = ?1)           AS my_seat,
            EXISTS (SELECT 1 FROM lottery_entries WHERE course_id = c.course_id AND user_id = ?1) AS my_lottery,
            EXISTS (SELECT 1 FROM full_marks WHERE course_id = c.course_id AND user_id = ?1)  AS my_full
@@ -271,25 +273,19 @@ export class EnrollmentDO extends DurableObject<Env> {
                 this.upsertCaps(w.courseId, w.category, w.capacity, w.reservedSeats);
                 return;
             case 'seat':
-                this.sql.exec(
-                    'INSERT INTO seats (course_id, user_id, pool, ts, request_id, decided_at) VALUES (?, ?, ?, ?, ?, ?)',
-                    w.courseId, w.userId, w.pool, w.ts, w.requestId, w.decidedAt,
-                );
+                addSeat(this.store, w);
                 return;
             case 'lottery':
-                this.sql.exec(
-                    'INSERT INTO lottery_entries (course_id, user_id, ts, request_id) VALUES (?, ?, ?, ?)',
-                    w.courseId, w.userId, w.ts, w.requestId,
-                );
+                addLottery(this.store, w);
                 return;
             case 'full':
                 this.sql.exec('INSERT OR REPLACE INTO full_marks (course_id, user_id, ts) VALUES (?, ?, ?)', w.courseId, w.userId, w.ts);
                 return;
             case 'drop_seat':
-                this.sql.exec('DELETE FROM seats WHERE course_id = ? AND user_id = ?', w.courseId, w.userId);
+                dropSeat(this.store, w.courseId, w.userId);
                 return;
             case 'drop_lottery':
-                this.sql.exec('DELETE FROM lottery_entries WHERE course_id = ? AND user_id = ?', w.courseId, w.userId);
+                dropLottery(this.store, w.courseId, w.userId);
                 return;
         }
     }

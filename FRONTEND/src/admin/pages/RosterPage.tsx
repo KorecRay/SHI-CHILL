@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { DownloadIcon, SearchIcon } from '../../components/ui/icons';
-import { adminApi, courseLabel, PAGE_SIZE, type AdminCourse, type Page, type RosterKind, type RosterRow } from '../api';
+import { adminApi, courseLabel, LIST_SIZE, type AdminCourse, type RosterKind, type RosterRow } from '../api';
 import { LotteryDrawPanel } from './LotteryDrawPanel';
 import { downloadCsv, formatTime, toCsv } from '../csv';
 import { useAdminStore } from '../store';
-import { ErrorNote, FIELD, Loading, MUTED, PageTitle, Pager, Table } from '../ui';
+import { ErrorNote, FIELD, Loading, MUTED, PageTitle, Table } from '../ui';
 
 const POOL_LABEL = { reserved: '保留名額', general: '一般名額' } as const;
 const TITLE: Record<RosterKind, string> = { fcfs: '先搶名單', lottery: '抽籤池' };
@@ -27,37 +27,55 @@ export const drawLabel = (r: Pick<RosterRow, 'won' | 'reason'>) =>
 function Roster({ kind, course, onBack }: { kind: RosterKind; course: AdminCourse; onBack: () => void }) {
   const semester = useAdminStore((s) => s.semester);
   const handleError = useAdminStore((s) => s.handleError);
-  const [page, setPage] = useState<Page<RosterRow> | null>(null);
-  const [offset, setOffset] = useState(0);
+  const [rows, setRows] = useState<RosterRow[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const columns = rosterColumns(kind);
+  const seq = useRef(0);
+
+  /** First batch when `after` is null; otherwise appends the next one. */
+  const load = useCallback(
+    async (after: string | null) => {
+      const mine = ++seq.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const p = await adminApi.roster(semester, course.courseId, kind, after);
+        if (mine !== seq.current) return;
+        setRows((prev) => (after && prev ? [...prev, ...p.items] : p.items));
+        setTotal(p.total);
+        setNext(p.next);
+      } catch (e) {
+        if (mine === seq.current) setError(handleError(e));
+      } finally {
+        if (mine === seq.current) setLoading(false);
+      }
+    },
+    [semester, course.courseId, kind, handleError],
+  );
 
   useEffect(() => {
-    let live = true;
-    setLoading(true);
-    setError(null);
-    adminApi
-      .roster(semester, course.courseId, kind, offset)
-      .then((p) => live && setPage(p))
-      .catch((e: unknown) => live && setError(handleError(e)))
-      .finally(() => live && setLoading(false));
+    setRows(null);
+    void load(null);
     return () => {
-      live = false;
+      seq.current++;
     };
-  }, [semester, course.courseId, kind, offset, handleError]);
+  }, [load]);
 
-  // The whole roster, fetched 10 rows at a time to keep each request small.
+  // The whole roster, fetched in batches of 50 by cursor; only on request, since it reads every holder.
   const exportCsv = async () => {
     setExporting(true);
     setError(null);
     try {
       const rows: RosterRow[] = [];
-      for (let at = 0; ; at += PAGE_SIZE) {
-        const p = await adminApi.roster(semester, course.courseId, kind, at);
+      for (let after: string | null = null; ; ) {
+        const p = await adminApi.roster(semester, course.courseId, kind, after);
         rows.push(...p.items);
-        if (p.items.length === 0 || at + PAGE_SIZE >= p.total) break;
+        if (!p.next) break;
+        after = p.next;
       }
       downloadCsv(`${TITLE[kind]}_${course.courseId}_${course.name || 'course'}.csv`, toCsv(columns.head, rows.map(columns.cells)));
     } catch (e) {
@@ -76,7 +94,7 @@ function Roster({ kind, course, onBack }: { kind: RosterKind; course: AdminCours
             <Button variant="ghost" onClick={onBack}>
               返回列表
             </Button>
-            <Button onClick={() => void exportCsv()} disabled={exporting || !page || page.total === 0}>
+            <Button onClick={() => void exportCsv()} disabled={exporting || !rows || total === 0}>
               <DownloadIcon />
               {exporting ? '匯出中…' : '匯出 CSV'}
             </Button>
@@ -87,13 +105,13 @@ function Roster({ kind, course, onBack }: { kind: RosterKind; course: AdminCours
         {course.dept || '—'} · {kind === 'fcfs' ? `${course.count} / ${course.capacity || '—'} 人` : `登記 ${course.count} 人`}
       </p>
       <ErrorNote message={error} />
-      {!page && loading && <Loading />}
-      {page && (
+      {!rows && loading && <Loading />}
+      {rows && (
         <>
           <Table
             head={columns.head}
             empty="這門課還沒有人。"
-            rows={page.items.map((r) =>
+            rows={rows.map((r) =>
               columns.cells(r).map((c, i) =>
                 kind === 'lottery' && i === columns.head.length - 1 && (r.won !== null || r.reason !== null) ? (
                   <span
@@ -109,76 +127,105 @@ function Roster({ kind, course, onBack }: { kind: RosterKind; course: AdminCours
               ),
             )}
           />
-          <Pager offset={page.offset} limit={page.limit || PAGE_SIZE} total={page.total} busy={loading} onPage={setOffset} />
+          <LoadMore shown={rows.length} total={total} hasMore={next !== null} busy={loading} onMore={() => void load(next)} />
         </>
       )}
     </>
   );
 }
 
+/** "Showing N of M" plus a button for the next batch of 50, so nothing is read until it is asked for. */
+function LoadMore({ shown, total, hasMore, busy, onMore }: { shown: number; total?: number; hasMore: boolean; busy: boolean; onMore: () => void }) {
+  return (
+    <div className="mt-3 flex items-center justify-between gap-2">
+      <span className={`text-xs tabular-nums ${MUTED}`}>
+        已顯示 {shown}
+        {total !== undefined ? ` / ${total}` : ''} 筆
+      </span>
+      {hasMore && (
+        <Button variant="ghost" disabled={busy} onClick={onMore}>
+          {busy ? '載入中…' : `載入更多（${LIST_SIZE} 筆）`}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function RosterPage({ kind }: { kind: RosterKind }) {
   const semester = useAdminStore((s) => s.semester);
   const handleError = useAdminStore((s) => s.handleError);
-  const [page, setPage] = useState<Page<AdminCourse> | null>(null);
-  const [offset, setOffset] = useState(0);
+  const [courses, setCourses] = useState<AdminCourse[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<AdminCourse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const seq = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setPage(await adminApi.courses(semester, kind, offset));
-    } catch (e) {
-      setError(handleError(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [semester, kind, offset, handleError]);
+  /** Offset 0 replaces the list; a larger offset appends the next batch of 50. */
+  const load = useCallback(
+    async (offset: number) => {
+      const mine = ++seq.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const p = await adminApi.courses(semester, kind, offset);
+        if (mine !== seq.current) return;
+        setCourses((prev) => (offset > 0 && prev ? [...prev, ...p.items] : p.items));
+        setHasMore(p.hasMore);
+      } catch (e) {
+        if (mine === seq.current) setError(handleError(e));
+      } finally {
+        if (mine === seq.current) setLoading(false);
+      }
+    },
+    [semester, kind, handleError],
+  );
 
-  useEffect(() => void load(), [load]);
   useEffect(() => {
     setSelected(null);
-    setOffset(0);
     setQuery('');
-  }, [kind]);
+    setCourses(null);
+    void load(0);
+    return () => {
+      seq.current++;
+    };
+  }, [load]);
 
-  // The courses API has no search, so this filters the page on screen only.
+  // The courses API has no search, so this filters the courses loaded so far.
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const items = page?.items ?? [];
+    const items = courses ?? [];
     return q ? items.filter((c) => [c.code, c.serial, c.courseId, c.name].some((x) => x.toLowerCase().includes(q))) : items;
-  }, [page, query]);
+  }, [courses, query]);
 
   if (selected) return <Roster kind={kind} course={selected} onBack={() => setSelected(null)} />;
 
   return (
     <>
       <PageTitle title={TITLE[kind]} aside={<span className={`text-xs ${MUTED}`}>{semester}</span>} />
-      {kind === 'lottery' && <LotteryDrawPanel onChange={() => void load()} />}
+      {kind === 'lottery' && <LotteryDrawPanel onChange={() => void load(0)} />}
       <div className="mb-3">
         <label className="relative block max-w-sm">
           <SearchIcon className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${MUTED}`} />
           <input className={`${FIELD} w-full pl-9`} placeholder="搜尋課號、開課序號、課名" aria-label="搜尋課程" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <p className={`mt-1 px-1 text-[11px] ${MUTED}`}>只搜尋目前這一頁（每頁 {PAGE_SIZE} 門）。</p>
+        <p className={`mt-1 px-1 text-[11px] ${MUTED}`}>只搜尋已載入的課程（每次載入 {LIST_SIZE} 門）。</p>
       </div>
       <ErrorNote message={error} />
-      {!page && loading && <Loading />}
-      {page && (
+      {!courses && loading && <Loading />}
+      {courses && (
         <>
           <Table
             head={['課程', '系所', kind === 'fcfs' ? '已選 / 容量' : '登記人數']}
-            empty={query ? '這一頁沒有符合的課。' : '還沒有人選這類課程。'}
+            empty={query ? '已載入的課程裡沒有符合的。' : '還沒有人選這類課程。'}
             rows={shown.map((c) => [courseLabel(c), c.dept || '—', kind === 'fcfs' ? `${c.count} / ${c.capacity || '—'}` : c.count])}
             onRow={(i) => {
               const c = shown[i];
               if (c) setSelected(c);
             }}
           />
-          <Pager offset={page.offset} limit={page.limit || PAGE_SIZE} total={page.total} busy={loading} onPage={setOffset} />
+          <LoadMore shown={courses.length} hasMore={hasMore} busy={loading} onMore={() => void load(courses.length)} />
         </>
       )}
     </>

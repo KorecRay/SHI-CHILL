@@ -298,7 +298,7 @@ if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
     assert.equal(roster.total, 1, 'the lottery pool holds only this user');
     assert.deepEqual([roster.items[0].studentId, roster.items[0].majorDept], [coolerSid, '資工系（學）'], 'roster carries the student ID');
     const lotteryCourses = (await adminCall('GET', `/api/admin/courses?semester=${SEM}&kind=lottery&limit=10`)).data;
-    assert.ok(lotteryCourses.items.length <= 10 && lotteryCourses.total >= 1, 'lottery pools are listed, paged');
+    assert.ok(lotteryCourses.items.length >= 1 && lotteryCourses.items.length <= 10 && typeof lotteryCourses.hasMore === 'boolean', 'lottery pools are listed, paged');
     const lookup = (await adminCall('GET', `/api/admin/students/${coolerSid.toLowerCase()}?semester=${SEM}`)).data;
     assert.deepEqual(lookup.holdings.map((h: { courseId: string }) => h.courseId), [LOTTERY_ID], 'student lookup by ID shows holdings');
     assert.ok(lookup.lastSubmitAt, 'student lookup shows the last submit time');

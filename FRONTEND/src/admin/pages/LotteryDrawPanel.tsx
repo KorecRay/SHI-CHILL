@@ -41,7 +41,7 @@ export function LotteryDrawPanel({ onChange }: { onChange: () => void }) {
     try {
       if (action === 'draw') {
         const result = await adminApi.draw(semester);
-        setNotice(`已開獎：${formatCount(result.courses)} 門課、中籤 ${formatCount(result.winners)} / ${formatCount(result.entries)} 人`);
+        setNotice(`已開獎：${formatCount(result.courses)} 門課`);
       } else if (action === 'undo') {
         const deleted = await adminApi.undoDraw(semester);
         setNotice(`已還原：刪除 ${formatCount(deleted)} 筆抽籤結果，階段已切回第一階段`);
@@ -68,7 +68,7 @@ export function LotteryDrawPanel({ onChange }: { onChange: () => void }) {
             {!loaded
               ? '讀取中…'
               : draw
-                ? `已開獎 ${formatTime(draw.drawnAt)} · ${formatCount(draw.courses)} 門課 · 中籤 ${formatCount(draw.winners)} / ${formatCount(draw.entries)} 人`
+                ? `已開獎 ${formatTime(draw.drawnAt)} · ${formatCount(draw.courses)} 門課`
                 : phase === 'lottery'
                   ? '目前是抽籤期間，可以開獎。'
                   : `目前是${PHASE_NAME[phase]}，要先切到抽籤期間才能開獎。`}

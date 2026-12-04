@@ -47,7 +47,122 @@ export const ENROLLMENT_SCHEMA = `
     last_request_id TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_seats_user ON seats(user_id);
-  CREATE INDEX IF NOT EXISTS idx_lottery_user ON lottery_entries(user_id);`;
+  CREATE INDEX IF NOT EXISTS idx_lottery_user ON lottery_entries(user_id);
+  -- Roster order, so a page of 50 reads 50 index entries instead of every holder of the course.
+  CREATE INDEX IF NOT EXISTS idx_seats_roster ON seats(course_id, ts, request_id, user_id);
+  CREATE INDEX IF NOT EXISTS idx_lottery_roster ON lottery_entries(course_id, ts, request_id, user_id);
+  -- Kept in step with seats / lottery_entries on every write, so reads never COUNT(*) over them:
+  -- DO SQLite bills every row a query scans.
+  CREATE TABLE IF NOT EXISTS course_counts (
+    course_id      TEXT PRIMARY KEY,
+    seats_reserved INTEGER NOT NULL DEFAULT 0,
+    seats_general  INTEGER NOT NULL DEFAULT 0,
+    lottery        INTEGER NOT NULL DEFAULT 0
+  );
+  -- adminCourses order, so a page walks the busiest courses and stops instead of sorting them all.
+  -- The expressions must stay identical to COUNT_EXPR, or SQLite will not use them.
+  CREATE INDEX IF NOT EXISTS idx_counts_fcfs ON course_counts(seats_reserved + seats_general DESC, course_id);
+  CREATE INDEX IF NOT EXISTS idx_counts_lottery ON course_counts(lottery DESC, course_id);`;
+
+type Total = 'total_seats' | 'total_lottery' | 'total_submitted' | 'lottery_courses';
+
+function bump(sql: Sql, key: Total, delta: number): void {
+    sql.all(
+        `INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + ?2 AS TEXT)`,
+        key,
+        String(delta),
+    );
+}
+
+function readTotal(sql: Sql, key: Total): number {
+    return Number(sql.all<{ value: string }>('SELECT value FROM meta WHERE key = ?', key)[0]?.value ?? 0) || 0;
+}
+
+type CountColumn = 'seats_reserved' | 'seats_general' | 'lottery';
+
+/** Returns the column's value after the change. */
+function bumpCourse(sql: Sql, courseId: string, column: CountColumn, delta: number): number {
+    sql.all(
+        `INSERT INTO course_counts (course_id, ${column}) VALUES (?1, MAX(0, ?2))
+         ON CONFLICT(course_id) DO UPDATE SET ${column} = MAX(0, ${column} + ?2)`,
+        courseId,
+        delta,
+    );
+    return sql.all<{ n: number }>(`SELECT ${column} AS n FROM course_counts WHERE course_id = ?`, courseId)[0]!.n;
+}
+
+/**
+ * Rebuilds every counter from the base tables. Scans them all, so it runs once (when the counters were never built)
+ * and in tests that seed rows directly.
+ */
+export function rebuildCounts(sql: Sql): void {
+    sql.script(`
+      DELETE FROM course_counts;
+      INSERT INTO course_counts (course_id, seats_reserved, seats_general, lottery)
+        SELECT course_id, SUM(r), SUM(g), SUM(l) FROM (
+          SELECT course_id, pool = 'reserved' AS r, pool = 'general' AS g, 0 AS l FROM seats
+          UNION ALL
+          SELECT course_id, 0, 0, 1 FROM lottery_entries
+        ) GROUP BY course_id;`);
+    const set = (key: Total, query: string) =>
+        sql.all(`INSERT OR REPLACE INTO meta (key, value) VALUES (?, CAST((${query}) AS TEXT))`, key);
+    set('total_seats', 'SELECT COUNT(*) FROM seats');
+    set('total_lottery', 'SELECT COUNT(*) FROM lottery_entries');
+    set('total_submitted', 'SELECT COUNT(*) FROM submissions');
+    set('lottery_courses', 'SELECT COUNT(*) FROM course_counts WHERE lottery > 0');
+    sql.all(`INSERT OR REPLACE INTO meta (key, value) VALUES ('counts_built', '1')`);
+}
+
+/** Builds the counters the first time a DO starts with this code; afterwards a one-row read. */
+export function ensureCounts(sql: Sql): void {
+    if (sql.all(`SELECT 1 FROM meta WHERE key = 'counts_built'`).length === 0) rebuildCounts(sql);
+}
+
+export function addSeat(sql: Sql, w: { courseId: string; userId: string; pool: Pool; ts: number; requestId: string; decidedAt: number }): void {
+    sql.all(
+        'INSERT INTO seats (course_id, user_id, pool, ts, request_id, decided_at) VALUES (?, ?, ?, ?, ?, ?)',
+        w.courseId, w.userId, w.pool, w.ts, w.requestId, w.decidedAt,
+    );
+    bumpCourse(sql, w.courseId, w.pool === 'reserved' ? 'seats_reserved' : 'seats_general', 1);
+    bump(sql, 'total_seats', 1);
+}
+
+export function dropSeat(sql: Sql, courseId: string, userId: string): void {
+    const pool = sql.all<{ pool: Pool }>('SELECT pool FROM seats WHERE course_id = ? AND user_id = ?', courseId, userId)[0]?.pool;
+    if (!pool) return;
+    sql.all('DELETE FROM seats WHERE course_id = ? AND user_id = ?', courseId, userId);
+    bumpCourse(sql, courseId, pool === 'reserved' ? 'seats_reserved' : 'seats_general', -1);
+    bump(sql, 'total_seats', -1);
+}
+
+export function addLottery(sql: Sql, w: { courseId: string; userId: string; ts: number; requestId: string }): void {
+    sql.all('INSERT INTO lottery_entries (course_id, user_id, ts, request_id) VALUES (?, ?, ?, ?)', w.courseId, w.userId, w.ts, w.requestId);
+    if (bumpCourse(sql, w.courseId, 'lottery', 1) === 1) bump(sql, 'lottery_courses', 1);
+    bump(sql, 'total_lottery', 1);
+}
+
+export function dropLottery(sql: Sql, courseId: string, userId: string): void {
+    if (sql.all('SELECT 1 FROM lottery_entries WHERE course_id = ? AND user_id = ?', courseId, userId).length === 0) return;
+    sql.all('DELETE FROM lottery_entries WHERE course_id = ? AND user_id = ?', courseId, userId);
+    if (bumpCourse(sql, courseId, 'lottery', -1) === 0) bump(sql, 'lottery_courses', -1);
+    bump(sql, 'total_lottery', -1);
+}
+
+export interface CourseCounts {
+    seatsReserved: number;
+    seatsGeneral: number;
+    lottery: number;
+}
+
+/** One-row read; a course nobody has touched counts 0. */
+export function courseCounts(sql: Sql, courseId: string): CourseCounts {
+    const r = sql.all<{ r: number; g: number; l: number }>(
+        'SELECT seats_reserved AS r, seats_general AS g, lottery AS l FROM course_counts WHERE course_id = ?',
+        courseId,
+    )[0];
+    return { seatsReserved: r?.r ?? 0, seatsGeneral: r?.g ?? 0, lottery: r?.l ?? 0 };
+}
 
 export const DEFAULT_COOLDOWN_MS = 10 * 60_000;
 export const MAX_COOLDOWN_MS = 120 * 60_000;
@@ -91,7 +206,9 @@ export function admit(sql: Sql, phase: EnrollPhase, userId: string, now: number,
 /** Only a submission decided in an open phase starts the cooldown. */
 export function recordSubmission(sql: Sql, phase: EnrollPhase, userId: string, requestId: string, at: number): void {
     if (!isOpenPhase(phase)) return;
+    const isNew = lastSubmitAt(sql, userId) === null;
     sql.all('INSERT OR REPLACE INTO submissions (user_id, last_submit_at, last_request_id) VALUES (?, ?, ?)', userId, at, requestId);
+    if (isNew) bump(sql, 'total_submitted', 1);
 }
 
 /** Everything this user holds: seats first, then lottery entries. */
@@ -113,23 +230,53 @@ export function getHoldings(sql: Sql, userId: string): Holding[] {
 export function purgeStaleLottery(sql: Sql): number {
     const fcfs = (Object.entries(STRATEGY.phase1) as [Category, string][]).filter(([, s]) => s === 'fcfs').map(([c]) => c);
     if (fcfs.length === 0) return 0;
-    const stale = `course_id IN (SELECT course_id FROM course_caps WHERE category IN (${fcfs.map(() => '?').join(', ')}))`;
-    const n = sql.all<{ n: number }>(`SELECT COUNT(*) AS n FROM lottery_entries WHERE ${stale}`, ...fcfs)[0]!.n;
-    if (n > 0) sql.all(`DELETE FROM lottery_entries WHERE ${stale}`, ...fcfs);
-    return n;
+    // The counters say which fcfs courses still hold entries, so only those courses are touched.
+    const stale = sql.all<{ course_id: string; n: number }>(
+        `SELECT n.course_id, n.lottery AS n FROM course_counts n JOIN course_caps c ON c.course_id = n.course_id
+         WHERE n.lottery > 0 AND c.category IN (${fcfs.map(() => '?').join(', ')})`,
+        ...fcfs,
+    );
+    let total = 0;
+    for (const { course_id, n } of stale) {
+        sql.all('DELETE FROM lottery_entries WHERE course_id = ?', course_id);
+        sql.all('UPDATE course_counts SET lottery = 0 WHERE course_id = ?', course_id);
+        bump(sql, 'total_lottery', -n);
+        bump(sql, 'lottery_courses', -1);
+        total += n;
+    }
+    return total;
 }
 
 export const LOTTERY_PAGE_DEFAULT = 500;
 export const LOTTERY_PAGE_MAX = 1000;
 
-/** Every lottery entry, for the draw: ordered by course then user so pages are stable. */
-export function listLotteryEntries(sql: Sql, opts: PageOpts = {}): Page<{ courseId: string; userId: string }> {
-    const { offset, limit } = page(opts, LOTTERY_PAGE_DEFAULT, LOTTERY_PAGE_MAX);
-    const total = sql.all<{ n: number }>('SELECT COUNT(*) AS n FROM lottery_entries')[0]!.n;
-    const items = sql
-        .all<{ course_id: string; user_id: string }>('SELECT course_id, user_id FROM lottery_entries ORDER BY course_id, user_id LIMIT ? OFFSET ?', limit, offset)
-        .map((r) => ({ courseId: r.course_id, userId: r.user_id }));
-    return { items, total, offset, limit };
+export interface LotteryCursor {
+    courseId: string;
+    userId: string;
+}
+
+/**
+ * Every lottery entry, for the draw, ordered by course then user. Keyset paging: pass the previous page's
+ * `next` as `after`; an OFFSET would rescan every skipped row on each page.
+ */
+export function listLotteryEntries(
+    sql: Sql,
+    opts: { after?: LotteryCursor | null; limit?: number } = {},
+): { items: LotteryCursor[]; total: number; limit: number; next: LotteryCursor | null } {
+    const { limit } = page({ limit: opts.limit }, LOTTERY_PAGE_DEFAULT, LOTTERY_PAGE_MAX);
+    const after = opts.after;
+    const rows = after
+        ? sql.all<{ course_id: string; user_id: string }>(
+              `SELECT course_id, user_id FROM lottery_entries WHERE (course_id, user_id) > (?, ?)
+               ORDER BY course_id, user_id LIMIT ?`,
+              after.courseId,
+              after.userId,
+              limit,
+          )
+        : sql.all<{ course_id: string; user_id: string }>('SELECT course_id, user_id FROM lottery_entries ORDER BY course_id, user_id LIMIT ?', limit);
+    const items = rows.map((r) => ({ courseId: r.course_id, userId: r.user_id }));
+    const next = items.length === limit ? items[items.length - 1]! : null;
+    return { items, total: readTotal(sql, 'total_lottery'), limit, next };
 }
 
 export interface AdminLoad {
@@ -218,27 +365,47 @@ export interface StoreTotals {
 
 /** The stored half of the admin overview; the DO adds the in-memory load. */
 export function adminOverview(sql: Sql): StoreTotals {
-    return sql.all<StoreTotals>(
-        `SELECT (SELECT COUNT(*) FROM submissions) AS submittedUsers,
-                (SELECT COUNT(*) FROM seats) AS seats,
-                (SELECT COUNT(*) FROM lottery_entries) AS lotteryEntries,
-                (SELECT COUNT(DISTINCT course_id) FROM lottery_entries) AS lotteryCourses`,
-    )[0]!;
+    return {
+        submittedUsers: readTotal(sql, 'total_submitted'),
+        seats: readTotal(sql, 'total_seats'),
+        lotteryEntries: readTotal(sql, 'total_lottery'),
+        lotteryCourses: readTotal(sql, 'lottery_courses'),
+    };
 }
 
-export function adminCourses(sql: Sql, opts: PageOpts & { kind: RosterKind }): Page<{ courseId: string; count: number }> {
-    const table = ROSTER_TABLE[opts.kind];
-    if (!table) throw new Error(`kind must be fcfs or lottery`);
+// Column expressions only ever come from this map; idx_counts_fcfs / idx_counts_lottery index them verbatim.
+const COUNT_EXPR: Record<RosterKind, string> = { fcfs: 'n.seats_reserved + n.seats_general', lottery: 'n.lottery' };
+
+/** Categories phase 1 serves with this strategy: a course's kind is its category's rule, not the table it sits in. */
+const categoriesOf = (kind: RosterKind) =>
+    (Object.entries(STRATEGY.phase1) as [Category, string][]).filter(([, s]) => s === kind).map(([c]) => c);
+
+/**
+ * One page of courses of this kind with at least one holder, busiest first. Reads only the counters joined to the
+ * course categories, and one row past the page to tell whether more follow, so it never counts them all.
+ */
+export function adminCourses(
+    sql: Sql,
+    opts: PageOpts & { kind: RosterKind },
+): { items: { courseId: string; count: number }[]; offset: number; limit: number; hasMore: boolean } {
+    const expr = COUNT_EXPR[opts.kind];
+    if (!expr) throw new Error(`kind must be fcfs or lottery`);
     const { offset, limit } = page(opts);
-    const total = sql.all<{ n: number }>(`SELECT COUNT(DISTINCT course_id) AS n FROM ${table}`)[0]!.n;
-    const items = sql
-        .all<{ course_id: string; n: number }>(
-            `SELECT course_id, COUNT(*) AS n FROM ${table} GROUP BY course_id ORDER BY n DESC, course_id LIMIT ? OFFSET ?`,
-            limit,
-            offset,
-        )
-        .map((r) => ({ courseId: r.course_id, count: r.n }));
-    return { items, total, offset, limit };
+    const cats = categoriesOf(opts.kind);
+    const rows = sql.all<{ course_id: string; n: number }>(
+        `SELECT n.course_id, ${expr} AS n FROM course_counts n JOIN course_caps c ON c.course_id = n.course_id
+         WHERE ${expr} > 0 AND c.category IN (${cats.map(() => '?').join(', ')})
+         ORDER BY ${expr} DESC, n.course_id LIMIT ? OFFSET ?`,
+        ...cats,
+        limit + 1,
+        offset,
+    );
+    return {
+        items: rows.slice(0, limit).map((r) => ({ courseId: r.course_id, count: r.n })),
+        offset,
+        limit,
+        hasMore: rows.length > limit,
+    };
 }
 
 export interface RosterEntry {
@@ -249,25 +416,44 @@ export interface RosterEntry {
 }
 
 /**
- * Who holds a course, in the order they were served. Without `kind`, a course with any seat shows its seats,
- * otherwise its lottery pool.
+ * Who holds a course, in the order they were served, one keyset page at a time: pass the previous page's `next` as
+ * `after`. Without `kind`, a course with any seat shows its seats, otherwise its lottery pool. `total` is the counter.
  */
-export function adminRoster(sql: Sql, courseId: string, opts: PageOpts & { kind?: RosterKind } = {}): Page<RosterEntry> & { kind: RosterKind } {
-    const { offset, limit } = page(opts);
-    const count = (t: string) => sql.all<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t} WHERE course_id = ?`, courseId)[0]!.n;
-    const kind: RosterKind = opts.kind ?? (count('seats') > 0 ? 'fcfs' : 'lottery');
+export function adminRoster(
+    sql: Sql,
+    courseId: string,
+    opts: { kind?: RosterKind; after?: string | null; limit?: number } = {},
+): { kind: RosterKind; items: RosterEntry[]; total: number; limit: number; next: string | null } {
+    const { limit } = page({ limit: opts.limit });
+    const counts = courseCounts(sql, courseId);
+    const seatCount = counts.seatsReserved + counts.seatsGeneral;
+    const kind: RosterKind = opts.kind ?? (seatCount > 0 ? 'fcfs' : 'lottery');
     const table = ROSTER_TABLE[kind];
     if (!table) throw new Error(`kind must be fcfs or lottery`);
-    const items = sql
-        .all<{ user_id: string; pool?: Pool; ts: number }>(
-            `SELECT user_id, ${kind === 'fcfs' ? 'pool, ' : ''}ts FROM ${table} WHERE course_id = ?
-             ORDER BY ts, request_id, user_id LIMIT ? OFFSET ?`,
-            courseId,
-            limit,
-            offset,
-        )
-        .map((r) => (r.pool ? { userId: r.user_id, pool: r.pool, ts: r.ts } : { userId: r.user_id, ts: r.ts }));
-    return { kind, items, total: count(table), offset, limit };
+    const after = parseRosterCursor(opts.after);
+    const rows = sql.all<{ user_id: string; pool?: Pool; ts: number; request_id: string }>(
+        `SELECT user_id, ${kind === 'fcfs' ? 'pool, ' : ''}ts, request_id FROM ${table}
+         WHERE course_id = ? ${after ? 'AND (ts, request_id, user_id) > (?, ?, ?)' : ''}
+         ORDER BY ts, request_id, user_id LIMIT ?`,
+        courseId,
+        ...(after ? [after.ts, after.requestId, after.userId] : []),
+        limit,
+    );
+    const items = rows.map((r) => (r.pool ? { userId: r.user_id, pool: r.pool, ts: r.ts } : { userId: r.user_id, ts: r.ts }));
+    const last = rows[rows.length - 1];
+    const next = rows.length === limit && last ? JSON.stringify([last.ts, last.request_id, last.user_id]) : null;
+    return { kind, items, total: kind === 'fcfs' ? seatCount : counts.lottery, limit, next };
+}
+
+/** The cursor is the server's own `next`; anything else starts from the top. */
+function parseRosterCursor(v: string | null | undefined): { ts: number; requestId: string; userId: string } | null {
+    if (!v) return null;
+    try {
+        const [ts, requestId, userId] = JSON.parse(v) as unknown[];
+        return typeof ts === 'number' && typeof requestId === 'string' && typeof userId === 'string' ? { ts, requestId, userId } : null;
+    } catch {
+        return null;
+    }
 }
 
 export function adminStudent(sql: Sql, userId: string): { holdings: Holding[]; lastSubmitAt: number | null } {

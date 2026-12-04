@@ -5,8 +5,15 @@ import { describe, it } from 'node:test';
 import { allocate } from '../../src/enrollment/allocate.ts';
 import type { Submission } from '../../src/enrollment/rules.ts';
 import {
+    addLottery,
+    addSeat,
     admit,
     adminCourses,
+    courseCounts,
+    dropLottery,
+    dropSeat,
+    ensureCounts,
+    rebuildCounts,
     adminOverview,
     adminRoster,
     adminStudent,
@@ -109,21 +116,26 @@ describe('admin queries', () => {
         }
         store.all(`INSERT INTO seats VALUES ('SMALL', 'u0', 'general', 5, 'rx', 0)`);
         for (let i = 0; i < 3; i += 1) store.all(`INSERT INTO lottery_entries VALUES ('GE', ?, ?, ?)`, `u${i}`, i, `l${i}`);
+        store.all(`INSERT INTO course_caps VALUES ('HOT', '必修', 60, 0), ('SMALL', '選修', 30, 0), ('GE', '通識', 30, 0)`);
         recordSubmission(store, 'phase1', 'u0', 'r0', 1234);
         recordSubmission(store, 'phase1', 'u1', 'r1', 1300);
+        rebuildCounts(store);
         return store;
     }
 
-    it('pages a roster in serving order with the total', () => {
+    it('pages a roster in serving order by cursor, with the total from the counters', () => {
         const store = seeded();
-        const first = adminRoster(store, 'HOT', { offset: 0, limit: 3 });
+        const first = adminRoster(store, 'HOT', { limit: 3 });
         assert.equal(first.kind, 'fcfs');
-        assert.deepEqual([first.total, first.offset, first.limit], [7, 0, 3]);
+        assert.deepEqual([first.total, first.limit], [7, 3]);
         assert.deepEqual(first.items.map((r) => r.userId), ['u6', 'u5', 'u4'], 'earliest ts first');
         assert.deepEqual(first.items[0], { userId: 'u6', pool: 'reserved', ts: 94 });
-        const last = adminRoster(store, 'HOT', { offset: 6, limit: 3 });
+        const second = adminRoster(store, 'HOT', { limit: 3, after: first.next });
+        assert.deepEqual(second.items.map((r) => r.userId), ['u3', 'u2', 'u1']);
+        const last = adminRoster(store, 'HOT', { limit: 3, after: second.next });
         assert.deepEqual(last.items.map((r) => r.userId), ['u0']);
-        assert.deepEqual(adminRoster(store, 'HOT', { offset: 9, limit: 3 }).items, []);
+        assert.equal(last.next, null, 'a short page ends the list');
+        assert.deepEqual(adminRoster(store, 'HOT', { limit: 3, after: 'garbage' }).items.map((r) => r.userId), ['u6', 'u5', 'u4']);
     });
 
     it('a lottery roster has no pool, and the default page is 50, capped at 200', () => {
@@ -133,12 +145,13 @@ describe('admin queries', () => {
         assert.deepEqual(pool.items, [{ userId: 'u0', ts: 0 }, { userId: 'u1', ts: 1 }, { userId: 'u2', ts: 2 }]);
         assert.equal(pool.limit, 50);
         assert.equal(adminRoster(store, 'GE', { limit: 10_000 }).limit, 200);
-        assert.equal(adminRoster(store, 'GE', { offset: -5, limit: 0 }).offset, 0);
+        assert.equal(adminRoster(store, 'GE', { limit: 0 }).limit, 1);
     });
 
-    it('lists courses by kind, busiest first', () => {
+    it('lists courses by kind of their category, busiest first, one page at a time', () => {
         const store = seeded();
-        assert.deepEqual(adminCourses(store, { kind: 'fcfs', limit: 1 }), { items: [{ courseId: 'HOT', count: 7 }], total: 2, offset: 0, limit: 1 });
+        assert.deepEqual(adminCourses(store, { kind: 'fcfs', limit: 1 }), { items: [{ courseId: 'HOT', count: 7 }], offset: 0, limit: 1, hasMore: true });
+        assert.deepEqual(adminCourses(store, { kind: 'fcfs', offset: 1, limit: 1 }), { items: [{ courseId: 'SMALL', count: 1 }], offset: 1, limit: 1, hasMore: false });
         assert.deepEqual(adminCourses(store, { kind: 'lottery' }).items, [{ courseId: 'GE', count: 3 }]);
     });
 
@@ -165,6 +178,7 @@ describe('stale lottery entries', () => {
             for (let i = 0; i < 3; i += 1) store.all(`INSERT INTO lottery_entries VALUES (?, ?, ?, ?)`, c, `u${i}`, i, `${c}-${i}`);
         }
         store.all(`INSERT INTO seats VALUES ('0332', 'u0', 'general', 9, 'rs', 9)`);
+        rebuildCounts(store);
         return store;
     }
 
@@ -176,19 +190,71 @@ describe('stale lottery entries', () => {
         assert.equal(purgeStaleLottery(store), 0);
     });
 
-    it('lists entries by course then user, paged; default 500, capped at 1000', () => {
+    it('lists entries by course then user with a keyset cursor; default 500, capped at 1000', () => {
         const store = withLegacy();
-        const first = listLotteryEntries(store, { offset: 0, limit: 4 });
-        assert.deepEqual([first.total, first.offset, first.limit], [9, 0, 4]);
+        const first = listLotteryEntries(store, { limit: 4 });
+        assert.deepEqual([first.total, first.limit], [9, 4]);
         assert.deepEqual(first.items, [
             { courseId: '0332', userId: 'u0' },
             { courseId: '0332', userId: 'u1' },
             { courseId: '0332', userId: 'u2' },
             { courseId: '0333', userId: 'u0' },
         ]);
-        assert.deepEqual(listLotteryEntries(store, { offset: 8, limit: 4 }).items, [{ courseId: 'GE', userId: 'u2' }]);
+        const seen = [...first.items];
+        for (let after = first.next; after; ) {
+            const p = listLotteryEntries(store, { after, limit: 4 });
+            seen.push(...p.items);
+            after = p.next;
+        }
+        assert.equal(seen.length, 9, 'every entry once');
+        assert.equal(new Set(seen.map((e) => `${e.courseId}/${e.userId}`)).size, 9, 'no repeats across pages');
         assert.equal(listLotteryEntries(store).limit, 500);
         assert.equal(listLotteryEntries(store, { limit: 5000 }).limit, 1000);
+    });
+});
+
+describe('counters', () => {
+    const counted = (store: Sql) => {
+        const n = (q: string) => store.all<{ n: number }>(q)[0]!.n;
+        return {
+            submittedUsers: n('SELECT COUNT(*) AS n FROM submissions'),
+            seats: n('SELECT COUNT(*) AS n FROM seats'),
+            lotteryEntries: n('SELECT COUNT(*) AS n FROM lottery_entries'),
+            lotteryCourses: n('SELECT COUNT(DISTINCT course_id) AS n FROM lottery_entries'),
+        };
+    };
+
+    it('stay equal to a full COUNT through adds, drops, purges and resubmits', () => {
+        const store = freshStore();
+        ensureCounts(store);
+        store.all(`INSERT INTO course_caps VALUES ('CU', '共同', 50, 0), ('GE', '通識', 30, 0)`);
+        addSeat(store, { courseId: 'CS', userId: 'a', pool: 'general', ts: 1, requestId: 'r', decidedAt: 1 });
+        addSeat(store, { courseId: 'CS', userId: 'b', pool: 'reserved', ts: 2, requestId: 'r', decidedAt: 2 });
+        addLottery(store, { courseId: 'GE', userId: 'a', ts: 3, requestId: 'r' });
+        addLottery(store, { courseId: 'CU', userId: 'b', ts: 4, requestId: 'r' });
+        recordSubmission(store, 'phase1', 'a', 'r1', 10);
+        recordSubmission(store, 'phase1', 'a', 'r2', 20);
+        recordSubmission(store, 'phase1', 'b', 'r3', 30);
+        assert.deepEqual(adminOverview(store), counted(store));
+        dropSeat(store, 'CS', 'b');
+        dropSeat(store, 'CS', 'nobody');
+        dropLottery(store, 'GE', 'a');
+        dropLottery(store, 'GE', 'a');
+        assert.deepEqual(adminOverview(store), counted(store));
+        assert.equal(purgeStaleLottery(store), 1);
+        assert.deepEqual(adminOverview(store), counted(store));
+        assert.deepEqual(courseCounts(store, 'CS'), { seatsReserved: 0, seatsGeneral: 1, lottery: 0 });
+        assert.deepEqual(courseCounts(store, 'NONE'), { seatsReserved: 0, seatsGeneral: 0, lottery: 0 });
+    });
+
+    it('build once from existing rows; a second ensure does not rebuild', () => {
+        const store = freshStore();
+        store.all(`INSERT INTO seats VALUES ('X', 'u', 'general', 1, 'r', 1)`);
+        ensureCounts(store);
+        assert.equal(adminOverview(store).seats, 1);
+        store.all(`INSERT INTO seats VALUES ('X', 'v', 'general', 2, 'r', 2)`);
+        ensureCounts(store);
+        assert.equal(adminOverview(store).seats, 1, 'raw inserts after the build are not rescanned');
     });
 });
 
